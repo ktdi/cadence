@@ -9,9 +9,11 @@ import app.cadence.player.data.prefs.CadenceSettings
 import app.cadence.player.data.tags.TagWriteResult
 import app.cadence.player.domain.AbRepeatState
 import app.cadence.player.domain.FolderBrowseMode
+import app.cadence.player.domain.LibraryIndex
 import app.cadence.player.domain.LibraryOrganizer
 import app.cadence.player.domain.LrcDocument
 import app.cadence.player.domain.M3uCodec
+import app.cadence.player.domain.PlaybackUiPolicy
 import app.cadence.player.domain.QueueSnapshot
 import app.cadence.player.domain.RepeatMode
 import app.cadence.player.domain.SearchResults
@@ -23,14 +25,19 @@ import app.cadence.player.playback.NowPlayingState
 import app.cadence.player.playback.PlaybackService
 import app.cadence.player.widget.PlaybackWidgetProvider
 import app.cadence.player.widget.WidgetState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class LibraryUiState(
     val tracks: List<Track> = emptyList(),
@@ -49,6 +56,13 @@ data class LibraryUiState(
     val message: String? = null,
     val pendingWrite: TagWriteResult.NeedsPermission? = null,
     val abRepeat: AbRepeatState = AbRepeatState(),
+    val albums: List<app.cadence.player.domain.AlbumGroup> = emptyList(),
+    val artists: List<app.cadence.player.domain.ArtistGroup> = emptyList(),
+    val albumArtists: List<app.cadence.player.domain.ArtistGroup> = emptyList(),
+    val genres: List<app.cadence.player.domain.GenreGroup> = emptyList(),
+    val folders: List<app.cadence.player.domain.FolderGroup> = emptyList(),
+    val folderTree: app.cadence.player.domain.FolderNode = LibraryIndex.EMPTY.folderTree,
+    val playlists: List<app.cadence.player.domain.Playlist> = emptyList(),
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -56,6 +70,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val container = app.container
 
     private val searchQuery = MutableStateFlow("")
+    private val searchResults = MutableStateFlow(SearchResults())
     private val lyrics = MutableStateFlow(LrcDocument(emptyList(), synced = false))
     private val lyricsOffset = MutableStateFlow(0L)
     private val selectedIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -64,15 +79,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val pendingWrite = MutableStateFlow<TagWriteResult.NeedsPermission?>(null)
     private val abRepeat = MutableStateFlow(AbRepeatState())
     private val settingsState = MutableStateFlow(CadenceSettings())
+    private val libraryIndex = MutableStateFlow(LibraryIndex.EMPTY)
+
+    val positionMs: StateFlow<Long> = container.playback.positionMs
 
     val uiState: StateFlow<LibraryUiState> = combine(
         combine(container.library.tracks, container.library.scanning, container.library.favorites) { t, s, f -> Triple(t, s, f) },
         combine(container.queues.queues, container.queues.active, container.playback.state) { q, a, n -> Triple(q, a, n) },
-        combine(searchQuery, lyrics, lyricsOffset) { q, l, o -> Triple(q, l, o) },
+        combine(searchQuery, searchResults, lyrics, lyricsOffset) { q, results, l, o -> SearchLyrics(q, results, l, o) },
         combine(selectedIds, selectionMode, message) { s, m, msg -> Triple(s, m, msg) },
-        combine(settingsState, pendingWrite, abRepeat) { set, pending, ab -> Triple(set, pending, ab) },
+        combine(settingsState, pendingWrite, abRepeat, libraryIndex, container.library.playlists) { set, pending, ab, index, lists ->
+            ExtraUi(set, pending, ab, index, lists)
+        },
     ) { library, playback, search, selection, extra ->
-        val query = search.first
         LibraryUiState(
             tracks = library.first,
             scanning = library.second,
@@ -80,22 +99,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             queues = playback.first,
             activeQueue = playback.second,
             nowPlaying = playback.third,
-            settings = extra.first,
-            searchQuery = query,
-            searchResults = if (query.isBlank()) SearchResults() else container.library.search(query),
-            lyrics = search.second,
-            lyricsOffsetMs = search.third,
+            settings = extra.settings,
+            searchQuery = search.query,
+            searchResults = search.results,
+            lyrics = search.lyrics,
+            lyricsOffsetMs = search.offset,
             selectedIds = selection.first,
             selectionMode = selection.second,
             message = selection.third,
-            pendingWrite = extra.second,
-            abRepeat = extra.third,
+            pendingWrite = extra.pending,
+            abRepeat = extra.abRepeat,
+            albums = extra.index.albums,
+            artists = extra.index.artists,
+            albumArtists = extra.index.albumArtists,
+            genres = extra.index.genres,
+            folders = extra.index.folders,
+            folderTree = extra.index.folderTree,
+            playlists = extra.playlists,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init {
         container.playback.connect()
         viewModelScope.launch { container.prefs.settings.collect { settingsState.value = it } }
+        viewModelScope.launch {
+            container.library.tracks.collectLatest { tracks ->
+                libraryIndex.value = withContext(Dispatchers.Default) { LibraryIndex.from(tracks) }
+            }
+        }
+        viewModelScope.launch {
+            combine(searchQuery, container.library.tracks) { query, tracks -> query to tracks }
+                .collectLatest { (query, tracks) ->
+                    searchResults.value = if (query.isBlank()) {
+                        SearchResults()
+                    } else {
+                        withContext(Dispatchers.Default) { LibraryOrganizer.search(tracks, query) }
+                    }
+                }
+        }
         viewModelScope.launch {
             while (isActive) {
                 container.playback.refreshPosition()
@@ -107,11 +148,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            container.playback.state.collect { now ->
-                val id = now.trackId ?: return@collect
-                val track = container.library.track(id) ?: return@collect
-                lyrics.value = container.lyrics.load(track)
-            }
+            var loadedTrackId: Long? = Long.MIN_VALUE
+            combine(
+                container.playback.state.map { it.trackId }.distinctUntilChanged(),
+                container.library.tracks,
+            ) { id, tracks -> id to tracks.size }
+                .collectLatest { (id, _) ->
+                    val track = id?.let { container.library.track(it) }
+                    if (id != null && track == null) return@collectLatest
+                    if (!PlaybackUiPolicy.shouldReloadLyrics(loadedTrackId, id) && track != null) {
+                        return@collectLatest
+                    }
+                    loadedTrackId = id
+                    if (track == null) {
+                        lyrics.value = LrcDocument(emptyList(), synced = false)
+                        lyricsOffset.value = 0L
+                        return@collectLatest
+                    }
+                    val document = container.lyrics.load(track)
+                    lyrics.value = document
+                    lyricsOffset.value = document.offsetMs
+                }
         }
     }
 
@@ -247,18 +304,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun smart(kind: SmartPlaylistKind) = container.library.smart(kind)
-    fun albums() = LibraryOrganizer.albums(container.library.tracks.value)
-    fun artists() = LibraryOrganizer.artists(container.library.tracks.value)
-    fun albumArtists() = LibraryOrganizer.albumArtists(container.library.tracks.value)
-    fun genres() = LibraryOrganizer.genres(container.library.tracks.value)
-    fun folders() = LibraryOrganizer.folders(container.library.tracks.value)
-    fun folderTree() = LibraryOrganizer.folderTree(container.library.tracks.value)
+    fun albums() = libraryIndex.value.albums
+    fun artists() = libraryIndex.value.artists
+    fun albumArtists() = libraryIndex.value.albumArtists
+    fun genres() = libraryIndex.value.genres
+    fun folders() = libraryIndex.value.folders
+    fun folderTree() = libraryIndex.value.folderTree
     fun playlists() = container.library.playlists.value
-    fun tracksInFolder(path: String) = container.library.tracks.value.filter { it.folderPath == path || it.folderPath.startsWith("$path/") }
-    fun tracksInAlbum(albumId: Long) = container.library.tracks.value.filter { it.albumId == albumId }.sortedBy { it.trackNumber }
-    fun tracksByArtist(name: String) = container.library.tracks.value.filter { it.artist == name }
-    fun tracksByAlbumArtist(name: String) = container.library.tracks.value.filter { it.albumArtist.ifBlank { it.artist } == name }
-    fun tracksByGenre(name: String) = container.library.tracks.value.filter { it.genre.ifBlank { "Unknown genre" } == name }
+    fun tracksInFolder(path: String) = libraryIndex.value.tracksInFolder(path)
+    fun tracksInAlbum(albumId: Long) = libraryIndex.value.tracksInAlbum(albumId)
+    fun tracksByArtist(name: String) = libraryIndex.value.tracksByArtist(name)
+    fun tracksByAlbumArtist(name: String) = libraryIndex.value.tracksByAlbumArtist(name)
+    fun tracksByGenre(name: String) = libraryIndex.value.tracksByGenre(name)
     fun tracksByIds(ids: List<Long>) = container.library.tracksByIds(ids)
     fun currentTrack(): Track? = container.playback.state.value.trackId?.let { container.library.track(it) }
 
@@ -295,10 +352,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importM3u(uri: Uri) {
         viewModelScope.launch {
-            val text = getApplication<Application>().contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                ?: return@launch
-            val entries = M3uCodec.parse(text)
-            val matched = M3uCodec.matchTracks(entries, container.library.tracks.value)
+            val text = withContext(Dispatchers.IO) {
+                getApplication<Application>().contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            } ?: return@launch
+            val matched = withContext(Dispatchers.Default) {
+                val entries = M3uCodec.parse(text)
+                M3uCodec.matchTracks(entries, container.library.tracks.value)
+            }
             val name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Imported playlist"
             container.library.createPlaylist(name, matched.map { it.id })
             message.value = "Imported ${matched.size} tracks"
@@ -307,8 +367,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportM3u(uri: Uri, tracks: List<Track>) {
         viewModelScope.launch {
-            val content = M3uCodec.export(tracks)
-            getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray()) }
+            val content = withContext(Dispatchers.Default) { M3uCodec.export(tracks) }
+            withContext(Dispatchers.IO) {
+                getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray()) }
+            }
             message.value = "Playlist exported"
         }
     }
@@ -373,12 +435,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAbA() {
         container.playback.send(PlaybackService.ACTION_AB_SET_A)
-        abRepeat.value = abRepeat.value.copy(pointAMs = container.playback.state.value.positionMs)
+        abRepeat.value = abRepeat.value.copy(pointAMs = container.playback.positionMs.value)
     }
 
     fun setAbB() {
         container.playback.send(PlaybackService.ACTION_AB_SET_B)
-        abRepeat.value = abRepeat.value.copy(pointBMs = container.playback.state.value.positionMs)
+        abRepeat.value = abRepeat.value.copy(pointBMs = container.playback.positionMs.value)
     }
 
     fun clearAb() {
@@ -461,3 +523,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 }
+
+private data class SearchLyrics(
+    val query: String,
+    val results: SearchResults,
+    val lyrics: LrcDocument,
+    val offset: Long,
+)
+
+private data class ExtraUi(
+    val settings: CadenceSettings,
+    val pending: TagWriteResult.NeedsPermission?,
+    val abRepeat: AbRepeatState,
+    val index: LibraryIndex,
+    val playlists: List<app.cadence.player.domain.Playlist>,
+)

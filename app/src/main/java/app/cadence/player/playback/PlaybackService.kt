@@ -2,7 +2,6 @@ package app.cadence.player.playback
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.media.AudioManager
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.media3.common.AudioAttributes
@@ -35,10 +34,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 class PlaybackService : MediaLibraryService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -56,6 +54,8 @@ class PlaybackService : MediaLibraryService() {
     private var headsetJob: Job? = null
     private var abPointA: Long? = null
     private var abPointB: Long? = null
+    private var persistJob: Job? = null
+    private var lastPersistedAtElapsedMs: Long = 0L
 
     private val app get() = application as CadenceApp
 
@@ -106,7 +106,12 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         progressJob?.cancel()
-        persistPosition()
+        persistJob?.cancel()
+        val position = player.currentPosition.coerceAtLeast(0L)
+        val index = player.currentMediaItemIndex
+        app.container.appScope.launch {
+            app.container.queues.updatePlaybackIndex(index, position)
+        }
         equalizer.release()
         session?.release()
         player.release()
@@ -189,7 +194,9 @@ class PlaybackService : MediaLibraryService() {
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             val tracks = app.container.library.tracks.value
-            val items = tracks.take(200).map { it.toMediaItem() }
+            val size = pageSize.coerceIn(1, 200)
+            val from = (page.toLong() * size.toLong()).coerceAtLeast(0L).toInt()
+            val items = tracks.drop(from).take(size).map { it.toMediaItem() }
             return Futures.immediateFuture(LibraryResult.ofItemList(items, params))
         }
     }
@@ -216,7 +223,7 @@ class PlaybackService : MediaLibraryService() {
             WidgetState.artist = player.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Nothing playing" }
             WidgetState.playing = isPlaying
             PlaybackWidgetProvider.requestUpdate(this@PlaybackService)
-            if (!isPlaying) persistPosition()
+            if (!isPlaying) persistPlayback()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -269,12 +276,14 @@ class PlaybackService : MediaLibraryService() {
     private fun restoreQueueIntoPlayer(play: Boolean = false) {
         scope.launch {
             val snapshot = app.container.queues.snapshot()
-            val tracks = app.container.library.tracksByIds(snapshot.trackIds)
+            val tracks = withContext(Dispatchers.Default) {
+                app.container.library.tracksByIds(snapshot.trackIds)
+            }
             if (tracks.isEmpty()) {
                 player.clearMediaItems()
                 return@launch
             }
-            val items = tracks.map { it.toMediaItem() }
+            val items = withContext(Dispatchers.Default) { tracks.map { it.toMediaItem() } }
             val index = snapshot.currentIndex.coerceIn(0, items.lastIndex)
             player.setMediaItems(items, index, snapshot.positionMs)
             player.prepare()
@@ -298,7 +307,7 @@ class PlaybackService : MediaLibraryService() {
                     player.seekTo(a)
                 }
                 applyCrossfade()
-                if (player.isPlaying && player.currentPosition % 2000 < 300) persistPosition()
+                if (player.isPlaying) persistPlayback(throttled = true)
             }
         }
     }
@@ -338,16 +347,20 @@ class PlaybackService : MediaLibraryService() {
         player.volume = (replayGainVolume * fadeVolume * sleepFade).coerceIn(0f, 1f)
     }
 
-    private fun persistPosition() {
-        val position = player.currentPosition
-        runBlocking {
-            app.container.queues.mutate { setPosition(position) }
+    private fun persistPlayback(throttled: Boolean = false) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (throttled && now - lastPersistedAtElapsedMs < 2_000L) return
+        if (persistJob?.isActive == true) return
+        lastPersistedAtElapsedMs = now
+        val position = player.currentPosition.coerceAtLeast(0L)
+        val index = player.currentMediaItemIndex
+        persistJob = scope.launch {
+            app.container.queues.updatePlaybackIndex(index, position)
         }
     }
 
     private fun persistIndex() {
-        val index = player.currentMediaItemIndex
-        scope.launch { app.container.queues.mutate { setCurrentIndex(index, player.currentPosition) } }
+        persistPlayback()
     }
 
     private fun performHeadset(action: HeadsetAction) {

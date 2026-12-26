@@ -135,11 +135,24 @@ class TagEditor(private val context: Context) {
                 artFile.delete()
             }
             audio.commit()
-            writeBack(track, temp)
+            val result = writeBack(track, temp)
+            if (result is TagWriteResult.NeedsPermission) {
+                TagWriteResult.NeedsPermission(result.intentSender) {
+                    withContext(Dispatchers.IO) {
+                        try {
+                            result.retry()
+                        } finally {
+                            temp.delete()
+                        }
+                    }
+                }
+            } else {
+                temp.delete()
+                result
+            }
         } catch (e: Exception) {
-            TagWriteResult.Failed(e.message ?: "Tag write failed")
-        } finally {
             temp.delete()
+            TagWriteResult.Failed(e.message ?: "Tag write failed")
         }
     }
 

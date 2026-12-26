@@ -47,17 +47,11 @@ fun AlbumArt(
     val context = LocalContext.current
     var bitmap by remember(track?.id, track?.albumId) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(track?.id, track?.albumId, track?.uri) {
-        bitmap = withContext(Dispatchers.IO) { loadArt(context, track) }
-        val bmp = bitmap
-        if (bmp != null && onColors != null) {
-            val palette = Palette.from(bmp).generate()
-            onColors(
-                ArtColors(
-                    dominant = androidx.compose.ui.graphics.Color(palette.getDominantColor(0xFF1B1424.toInt())),
-                    vibrant = androidx.compose.ui.graphics.Color(palette.getVibrantColor(0xFFE8B86D.toInt())),
-                    muted = androidx.compose.ui.graphics.Color(palette.getMutedColor(0xFF2A2430.toInt())),
-                ),
-            )
+        val loaded = withContext(Dispatchers.IO) { loadArt(context, track) }
+        bitmap = loaded
+        if (loaded != null && onColors != null) {
+            val colors = withContext(Dispatchers.Default) { paletteColors(loaded) }
+            onColors(colors)
         }
     }
     Box(
@@ -84,19 +78,49 @@ fun AlbumArt(
     }
 }
 
+private fun paletteColors(bitmap: Bitmap): ArtColors {
+    val palette = Palette.from(bitmap).generate()
+    return ArtColors(
+        dominant = androidx.compose.ui.graphics.Color(palette.getDominantColor(0xFF1B1424.toInt())),
+        vibrant = androidx.compose.ui.graphics.Color(palette.getVibrantColor(0xFFE8B86D.toInt())),
+        muted = androidx.compose.ui.graphics.Color(palette.getMutedColor(0xFF2A2430.toInt())),
+    )
+}
+
 private fun loadArt(context: android.content.Context, track: Track?): Bitmap? {
     if (track == null) return null
     val albumUri = Uri.parse("content://media/external/audio/albumart/${track.albumId}")
     runCatching {
-        context.contentResolver.openInputStream(albumUri)?.use { BitmapFactory.decodeStream(it) }
+        context.contentResolver.openInputStream(albumUri)?.use { decodeSampled(it.readBytes()) }
     }.getOrNull()?.let { return it }
     return runCatching {
         val retriever = android.media.MediaMetadataRetriever()
         retriever.setDataSource(context, Uri.parse(track.uri))
         val bytes = retriever.embeddedPicture
         retriever.release()
-        bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        bytes?.let { decodeSampled(it) }
     }.getOrNull()
+}
+
+private fun decodeSampled(bytes: ByteArray, maxSize: Int = 512): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxSize)
+    }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+}
+
+private fun sampleSize(width: Int, height: Int, maxSize: Int): Int {
+    var sample = 1
+    var w = width
+    var h = height
+    while (w / 2 >= maxSize && h / 2 >= maxSize) {
+        w /= 2
+        h /= 2
+        sample *= 2
+    }
+    return sample.coerceAtLeast(1)
 }
 
 fun formatDuration(ms: Long): String {
