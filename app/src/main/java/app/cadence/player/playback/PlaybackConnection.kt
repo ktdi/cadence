@@ -36,6 +36,7 @@ data class NowPlayingState(
 class PlaybackConnection(private val context: Context) {
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var pendingReloadPlay: Boolean? = null
     private val _state = MutableStateFlow(NowPlayingState())
     val state: StateFlow<NowPlayingState> = _state.asStateFlow()
     private val _positionMs = MutableStateFlow(0L)
@@ -63,6 +64,10 @@ class PlaybackConnection(private val context: Context) {
                     controller = result
                     result.addListener(listener)
                     publish(result)
+                    pendingReloadPlay?.let { play ->
+                        pendingReloadPlay = null
+                        reloadQueue(play)
+                    }
                 }
 
                 override fun onFailure(t: Throwable) {
@@ -122,6 +127,11 @@ class PlaybackConnection(private val context: Context) {
     }
 
     fun reloadQueue(play: Boolean = true) {
+        if (controller == null) {
+            pendingReloadPlay = play
+            connect()
+            return
+        }
         send(PlaybackService.ACTION_RELOAD_QUEUE, Bundle().apply { putBoolean("play", play) })
     }
 

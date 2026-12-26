@@ -61,7 +61,12 @@ fun TrackRow(
             .padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AlbumArt(track, Modifier.size(layout.trackArtSize.dp), corner = layout.trackArtCorner.dp)
+        AlbumArt(
+            track,
+            Modifier.size(layout.trackArtSize.dp),
+            corner = layout.trackArtCorner.dp,
+            sizeHint = layout.trackArtSize.dp,
+        )
         Spacer(Modifier.width(if (layout.isCompact) 8.dp else 12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)

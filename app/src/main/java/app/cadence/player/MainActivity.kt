@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
             viewModel.onPermissionGranted()
         }
         intent.getStringExtra(PlaybackWidgetProvider.EXTRA_WIDGET_ACTION)?.let(viewModel::handleWidgetAction)
+        window.decorView.post { viewModel.onFirstFrame() }
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()

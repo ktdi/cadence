@@ -139,7 +139,7 @@ private fun TrackList(
     onEditTags: (List<Track>) -> Unit,
 ) {
     LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-        itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+        itemsIndexed(tracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
             TrackRow(
                 track = track,
                 selected = track.id in state.selectedIds,
@@ -174,13 +174,14 @@ private fun AlbumGrid(albums: List<AlbumGroup>, onClick: (AlbumGroup) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
     ) {
-        items(albums, key = { it.albumId }) { album ->
+        items(albums, key = { it.albumId }, contentType = { "album" }) { album ->
             Column(Modifier.fillMaxWidth().clickable { onClick(album) }) {
                 AlbumArt(
                     albumId = album.albumId,
                     contentDescription = album.name,
                     modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                     corner = layout.trackArtCorner.dp,
+                    sizeHint = 160.dp,
                 )
                 Text(
                     album.name,
@@ -216,7 +217,7 @@ private fun ArtistGrid(artists: List<ArtistGroup>, onClick: (ArtistGroup) -> Uni
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        itemsIndexed(artists) { _, artist ->
+        itemsIndexed(artists, key = { _, artist -> artist.name }, contentType = { _, _ -> "artist" }) { _, artist ->
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -250,7 +251,7 @@ private fun GenreGrid(genres: List<GenreGroup>, onClick: (GenreGroup) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        itemsIndexed(genres) { _, genre ->
+        itemsIndexed(genres, key = { _, genre -> genre.name }, contentType = { _, _ -> "genre" }) { _, genre ->
             Column(
                 Modifier
                     .fillMaxWidth()

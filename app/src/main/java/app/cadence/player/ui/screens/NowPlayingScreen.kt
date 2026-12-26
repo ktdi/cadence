@@ -23,22 +23,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Tune
+import app.cadence.player.ui.icons.CadenceIcons
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -144,7 +133,7 @@ fun NowPlayingScreen(
                     IconButton(
                         onClick = onOpenQueue,
                         modifier = Modifier.size(metrics.actionIconSize.dp),
-                    ) { Icon(Icons.Rounded.QueueMusic, contentDescription = "Queues", tint = Color.White) }
+                    ) { Icon(CadenceIcons.QueueMusic, contentDescription = "Queues", tint = Color.White) }
                 }
                 Spacer(Modifier.height(if (metrics.isCompact) 6.dp else 12.dp))
                 if (metrics.useHorizontalNowPlaying) {
@@ -158,6 +147,7 @@ fun NowPlayingScreen(
                             modifier = artModifier,
                             corner = metrics.nowPlayingArtCorner.dp,
                             onColors = { colors = it },
+                            sizeHint = artSize,
                         )
                         Column(Modifier.weight(1f)) {
                             TrackMeta(now.title, now.artist, now.album, compact = true, centered = false)
@@ -169,6 +159,7 @@ fun NowPlayingScreen(
                         modifier = artModifier,
                         corner = metrics.nowPlayingArtCorner.dp,
                         onColors = { colors = it },
+                        sizeHint = artSize,
                     )
                     Spacer(Modifier.height(if (metrics.isCompact) 10.dp else 24.dp))
                     TrackMeta(now.title, now.artist, now.album, compact = metrics.isCompact, centered = true)
@@ -189,21 +180,21 @@ fun NowPlayingScreen(
                     horizontalArrangement = Arrangement.spacedBy(metrics.transportSpacing.dp),
                 ) {
                     IconButton(onClick = viewModel::toggleShuffle, modifier = Modifier.size(metrics.actionIconSize.dp)) {
-                        Icon(Icons.Rounded.Shuffle, null, tint = if (state.activeQueue?.shuffleEnabled == true) colors.vibrant else Color.White)
+                        Icon(CadenceIcons.Shuffle, null, tint = if (state.activeQueue?.shuffleEnabled == true) colors.vibrant else Color.White)
                     }
                     IconButton(onClick = viewModel::previous, modifier = Modifier.size(metrics.actionIconSize.dp)) {
-                        Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(metrics.skipIconSize.dp))
+                        Icon(CadenceIcons.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(metrics.skipIconSize.dp))
                     }
                     FilledIconButton(onClick = viewModel::playPause, modifier = Modifier.size(metrics.playButtonSize.dp), shape = CircleShape) {
-                        Icon(if (now.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, modifier = Modifier.size(metrics.playIconSize.dp))
+                        Icon(if (now.isPlaying) CadenceIcons.Pause else Icons.Rounded.PlayArrow, null, modifier = Modifier.size(metrics.playIconSize.dp))
                     }
                     IconButton(onClick = viewModel::next, modifier = Modifier.size(metrics.actionIconSize.dp)) {
-                        Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(metrics.skipIconSize.dp))
+                        Icon(CadenceIcons.SkipNext, null, tint = Color.White, modifier = Modifier.size(metrics.skipIconSize.dp))
                     }
                     IconButton(onClick = viewModel::cycleRepeat, modifier = Modifier.size(metrics.actionIconSize.dp)) {
                         val repeat = state.activeQueue?.repeatMode ?: RepeatMode.OFF
                         Icon(
-                            if (repeat == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                            if (repeat == RepeatMode.ONE) CadenceIcons.RepeatOne else CadenceIcons.Repeat,
                             null,
                             tint = if (repeat == RepeatMode.OFF) Color.White else colors.vibrant,
                         )
@@ -217,11 +208,11 @@ fun NowPlayingScreen(
                     IconButton(onClick = { track?.let { viewModel.toggleFavorite(it.id) } }, modifier = Modifier.size(metrics.actionIconSize.dp)) {
                         Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = Color.White)
                     }
-                    IconButton(onClick = onOpenLyrics, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(Icons.Rounded.Lyrics, "Lyrics", tint = Color.White) }
-                    IconButton(onClick = onOpenEq, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(Icons.Rounded.Equalizer, "Equalizer", tint = Color.White) }
-                    IconButton(onClick = { showSleep = !showSleep }, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(Icons.Rounded.Bedtime, "Sleep", tint = Color.White) }
-                    IconButton(onClick = { showSpeed = !showSpeed }, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(Icons.Rounded.Speed, "Speed", tint = Color.White) }
-                    IconButton(onClick = onOpenTags, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(Icons.Rounded.Tune, "Tags", tint = Color.White) }
+                    IconButton(onClick = onOpenLyrics, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(CadenceIcons.Lyrics, "Lyrics", tint = Color.White) }
+                    IconButton(onClick = onOpenEq, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(CadenceIcons.Equalizer, "Equalizer", tint = Color.White) }
+                    IconButton(onClick = { showSleep = !showSleep }, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(CadenceIcons.Bedtime, "Sleep", tint = Color.White) }
+                    IconButton(onClick = { showSpeed = !showSpeed }, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(CadenceIcons.Speed, "Speed", tint = Color.White) }
+                    IconButton(onClick = onOpenTags, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(CadenceIcons.Tune, "Tags", tint = Color.White) }
                 }
                 AnimatedVisibility(showSpeed) {
                     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {

@@ -22,6 +22,7 @@ data class Track(
     val discNumber: Int,
     val year: Int,
     val dateAddedSec: Long,
+    val dateModifiedSec: Long = 0L,
     val sizeBytes: Long,
     val mimeType: String,
     val folderPath: String,

@@ -13,6 +13,7 @@ The app targets **Android 9 (API 28) and above**. It never requests the `INTERNE
 - Play next, add to queue, and send to another queue
 
 ### Library
+- Instant cached library load from Room, then incremental MediaStore sync using track id, date modified, and size
 - Fast MediaStore scanner with manual rescan
 - Minimum duration filter and folder exclude filters
 - Songs, folders (flat list and directory tree with breadcrumbs), albums, artists, album artists, genres, and playlists
@@ -51,7 +52,7 @@ The app targets **Android 9 (API 28) and above**. It never requests the `INTERNE
 
 - Kotlin, Jetpack Compose, Material 3
 - MVVM / unidirectional data flow with `StateFlow`
-- Room for queues, playlists, favorites, history, and presets
+- Room for queues, playlists, favorites, history, presets, and the cached MediaStore library
 - DataStore Preferences for settings
 - Manual dependency injection through `AppContainer`
 - Pure domain engines (`QueueEngine`, `LrcParser`, `M3uCodec`, `SmartPlaylistEngine`, `ReplayGainParser`) covered by JVM unit tests
@@ -66,6 +67,7 @@ Requirements:
 ```bash
 ./gradlew testDebugUnitTest
 ./gradlew assembleDebug
+./gradlew assembleRelease
 ```
 
 The debug APK is written to:

@@ -10,11 +10,11 @@ import app.cadence.player.data.media.MediaStoreScanner
 import app.cadence.player.data.prefs.UserPreferences
 import app.cadence.player.data.tags.TagEditor
 import app.cadence.player.playback.PlaybackConnection
+import app.cadence.player.ui.components.AlbumArtLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import org.jaudiotagger.tag.TagOptionSingleton
 
 class CadenceApp : Application() {
     lateinit var container: AppContainer
@@ -22,10 +22,11 @@ class CadenceApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        TagOptionSingleton.getInstance().isAndroid = true
         container = AppContainer(this)
-        container.appScope.launch {
+        AlbumArtLoader.init(this)
+        container.appScope.launch(Dispatchers.IO) {
             container.queues.load()
+            container.library.loadCached()
         }
     }
 }

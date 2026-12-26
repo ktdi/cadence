@@ -23,6 +23,26 @@ class LibraryIndexTest {
         assertThat(index.folderTree.trackCount).isEqualTo(3)
     }
 
+    @Test
+    fun skeletonLeavesSecondaryTabsUnindexedUntilRequested() {
+        val skeleton = LibraryIndex.skeleton(tracks)
+        assertThat(skeleton.track(2)?.title).isEqualTo("Beta")
+        assertThat(skeleton.albums).isEmpty()
+        assertThat(skeleton.artists).isEmpty()
+        assertThat(skeleton.folders).isEmpty()
+        assertThat(skeleton.isIndexed(LibraryTab.SONGS)).isTrue()
+        assertThat(skeleton.isIndexed(LibraryTab.ALBUMS)).isFalse()
+
+        val albumsOnly = skeleton.withTab(LibraryTab.ALBUMS)
+        assertThat(albumsOnly.albums.map { it.name }).containsExactly("First", "Second")
+        assertThat(albumsOnly.artists).isEmpty()
+        assertThat(albumsOnly.isIndexed(LibraryTab.ALBUMS)).isTrue()
+
+        val folders = albumsOnly.withTab(LibraryTab.FOLDERS)
+        assertThat(folders.folderTree.trackCount).isEqualTo(3)
+        assertThat(folders.withAllTabs().genres.map { it.name }).containsExactly("Jazz", "Rock")
+    }
+
     private fun track(
         id: Long,
         title: String,
