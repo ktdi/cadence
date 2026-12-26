@@ -43,6 +43,7 @@ The app targets **Android 9 (API 28) and above**. It never requests the `INTERNE
 - Mini-player with swipe to skip and tap / swipe up to expand
 - Multi-select batch actions
 - Home screen playback widget
+- Responsive layout for compact 3" and 4" screens, with spacious sizing on standard phones
 
 ## Architecture
 

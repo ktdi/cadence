@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.TagFields
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.MainViewModel
+import app.cadence.player.ui.layout.LocalCadenceLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,6 +51,7 @@ fun TagEditorScreen(
     var fields by remember { mutableStateOf(TagFields()) }
     var artwork by remember { mutableStateOf<ByteArray?>(null) }
     val batch = tracks.size > 1
+    val layout = LocalCadenceLayout.current
     LaunchedEffect(tracks.map { it.id }) {
         if (tracks.size == 1) fields = viewModel.loadTags(tracks.first())
     }
@@ -64,13 +67,14 @@ fun TagEditorScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (batch) "Edit ${tracks.size} tracks" else "Edit tags") },
+                expandedHeight = layout.topBarHeight.dp,
+                title = { Text(if (batch) "Edit ${tracks.size} tracks" else "Edit tags", maxLines = 1) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) } },
             )
         },
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(padding).padding(layout.screenPadding.dp).imePadding().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!batch) Field("Title", fields.title) { fields = fields.copy(title = it) }
