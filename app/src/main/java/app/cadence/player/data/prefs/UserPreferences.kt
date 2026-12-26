@@ -1,0 +1,154 @@
+package app.cadence.player.data.prefs
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import app.cadence.player.domain.FolderBrowseMode
+import app.cadence.player.domain.HeadsetAction
+import app.cadence.player.domain.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore("cadence_prefs")
+
+data class CadenceSettings(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
+    val accentArgb: Int = 0xFFE8B86D.toInt(),
+    val minDurationMs: Long = 30_000L,
+    val includedFolders: Set<String> = emptySet(),
+    val excludedFolders: Set<String> = emptySet(),
+    val folderBrowseMode: FolderBrowseMode = FolderBrowseMode.TREE,
+    val crossfadeMs: Int = 0,
+    val playbackSpeed: Float = 1f,
+    val playbackPitch: Float = 1f,
+    val skipSilence: Boolean = false,
+    val replayGainEnabled: Boolean = true,
+    val replayGainAlbum: Boolean = false,
+    val headsetSingle: HeadsetAction = HeadsetAction.PLAY_PAUSE,
+    val headsetDouble: HeadsetAction = HeadsetAction.NEXT,
+    val headsetTriple: HeadsetAction = HeadsetAction.PREVIOUS,
+    val eqEnabled: Boolean = false,
+    val eqPresetName: String = "Flat",
+    val bassBoost: Int = 0,
+    val virtualizer: Int = 0,
+    val reverb: Int = 0,
+    val activeQueueId: Long = -1L,
+)
+
+class UserPreferences(private val context: Context) {
+    private object Keys {
+        val theme = stringPreferencesKey("theme")
+        val dynamic = booleanPreferencesKey("dynamic_color")
+        val accent = intPreferencesKey("accent")
+        val minDuration = longPreferencesKey("min_duration")
+        val included = stringSetPreferencesKey("included_folders")
+        val excluded = stringSetPreferencesKey("excluded_folders")
+        val folderMode = stringPreferencesKey("folder_mode")
+        val crossfade = intPreferencesKey("crossfade_ms")
+        val speed = floatPreferencesKey("speed")
+        val pitch = floatPreferencesKey("pitch")
+        val skipSilence = booleanPreferencesKey("skip_silence")
+        val replayGain = booleanPreferencesKey("replay_gain")
+        val replayGainAlbum = booleanPreferencesKey("replay_gain_album")
+        val hs1 = stringPreferencesKey("headset_single")
+        val hs2 = stringPreferencesKey("headset_double")
+        val hs3 = stringPreferencesKey("headset_triple")
+        val eqEnabled = booleanPreferencesKey("eq_enabled")
+        val eqPreset = stringPreferencesKey("eq_preset")
+        val bass = intPreferencesKey("bass")
+        val virt = intPreferencesKey("virtualizer")
+        val reverb = intPreferencesKey("reverb")
+        val activeQueue = longPreferencesKey("active_queue")
+    }
+
+    val settings: Flow<CadenceSettings> = context.dataStore.data.map { prefs ->
+        CadenceSettings(
+            themeMode = prefs[Keys.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
+            dynamicColor = prefs[Keys.dynamic] ?: true,
+            accentArgb = prefs[Keys.accent] ?: 0xFFE8B86D.toInt(),
+            minDurationMs = prefs[Keys.minDuration] ?: 30_000L,
+            includedFolders = prefs[Keys.included] ?: emptySet(),
+            excludedFolders = prefs[Keys.excluded] ?: emptySet(),
+            folderBrowseMode = prefs[Keys.folderMode]?.let { runCatching { FolderBrowseMode.valueOf(it) }.getOrNull() }
+                ?: FolderBrowseMode.TREE,
+            crossfadeMs = prefs[Keys.crossfade] ?: 0,
+            playbackSpeed = prefs[Keys.speed] ?: 1f,
+            playbackPitch = prefs[Keys.pitch] ?: 1f,
+            skipSilence = prefs[Keys.skipSilence] ?: false,
+            replayGainEnabled = prefs[Keys.replayGain] ?: true,
+            replayGainAlbum = prefs[Keys.replayGainAlbum] ?: false,
+            headsetSingle = prefs[Keys.hs1].toHeadset(HeadsetAction.PLAY_PAUSE),
+            headsetDouble = prefs[Keys.hs2].toHeadset(HeadsetAction.NEXT),
+            headsetTriple = prefs[Keys.hs3].toHeadset(HeadsetAction.PREVIOUS),
+            eqEnabled = prefs[Keys.eqEnabled] ?: false,
+            eqPresetName = prefs[Keys.eqPreset] ?: "Flat",
+            bassBoost = prefs[Keys.bass] ?: 0,
+            virtualizer = prefs[Keys.virt] ?: 0,
+            reverb = prefs[Keys.reverb] ?: 0,
+            activeQueueId = prefs[Keys.activeQueue] ?: -1L,
+        )
+    }
+
+    suspend fun update(transform: (CadenceSettings) -> CadenceSettings) {
+        context.dataStore.edit { prefs ->
+            val current = CadenceSettings(
+                themeMode = prefs[Keys.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
+                dynamicColor = prefs[Keys.dynamic] ?: true,
+                accentArgb = prefs[Keys.accent] ?: 0xFFE8B86D.toInt(),
+                minDurationMs = prefs[Keys.minDuration] ?: 30_000L,
+                includedFolders = prefs[Keys.included] ?: emptySet(),
+                excludedFolders = prefs[Keys.excluded] ?: emptySet(),
+                folderBrowseMode = prefs[Keys.folderMode]?.let { runCatching { FolderBrowseMode.valueOf(it) }.getOrNull() }
+                    ?: FolderBrowseMode.TREE,
+                crossfadeMs = prefs[Keys.crossfade] ?: 0,
+                playbackSpeed = prefs[Keys.speed] ?: 1f,
+                playbackPitch = prefs[Keys.pitch] ?: 1f,
+                skipSilence = prefs[Keys.skipSilence] ?: false,
+                replayGainEnabled = prefs[Keys.replayGain] ?: true,
+                replayGainAlbum = prefs[Keys.replayGainAlbum] ?: false,
+                headsetSingle = prefs[Keys.hs1].toHeadset(HeadsetAction.PLAY_PAUSE),
+                headsetDouble = prefs[Keys.hs2].toHeadset(HeadsetAction.NEXT),
+                headsetTriple = prefs[Keys.hs3].toHeadset(HeadsetAction.PREVIOUS),
+                eqEnabled = prefs[Keys.eqEnabled] ?: false,
+                eqPresetName = prefs[Keys.eqPreset] ?: "Flat",
+                bassBoost = prefs[Keys.bass] ?: 0,
+                virtualizer = prefs[Keys.virt] ?: 0,
+                reverb = prefs[Keys.reverb] ?: 0,
+                activeQueueId = prefs[Keys.activeQueue] ?: -1L,
+            )
+            val next = transform(current)
+            prefs[Keys.theme] = next.themeMode.name
+            prefs[Keys.dynamic] = next.dynamicColor
+            prefs[Keys.accent] = next.accentArgb
+            prefs[Keys.minDuration] = next.minDurationMs
+            prefs[Keys.included] = next.includedFolders
+            prefs[Keys.excluded] = next.excludedFolders
+            prefs[Keys.folderMode] = next.folderBrowseMode.name
+            prefs[Keys.crossfade] = next.crossfadeMs
+            prefs[Keys.speed] = next.playbackSpeed
+            prefs[Keys.pitch] = next.playbackPitch
+            prefs[Keys.skipSilence] = next.skipSilence
+            prefs[Keys.replayGain] = next.replayGainEnabled
+            prefs[Keys.replayGainAlbum] = next.replayGainAlbum
+            prefs[Keys.hs1] = next.headsetSingle.name
+            prefs[Keys.hs2] = next.headsetDouble.name
+            prefs[Keys.hs3] = next.headsetTriple.name
+            prefs[Keys.eqEnabled] = next.eqEnabled
+            prefs[Keys.eqPreset] = next.eqPresetName
+            prefs[Keys.bass] = next.bassBoost
+            prefs[Keys.virt] = next.virtualizer
+            prefs[Keys.reverb] = next.reverb
+            prefs[Keys.activeQueue] = next.activeQueueId
+        }
+    }
+
+    private fun String?.toHeadset(default: HeadsetAction): HeadsetAction =
+        this?.let { runCatching { HeadsetAction.valueOf(it) }.getOrNull() } ?: default
+}
