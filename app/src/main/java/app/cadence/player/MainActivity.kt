@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.cadence.player.data.media.PermissionHelper
@@ -46,8 +47,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val pending = state.pendingWrite
-            if (pending != null) {
-                writePermissionLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+            LaunchedEffect(pending?.intentSender) {
+                pending?.let {
+                    writePermissionLauncher.launch(IntentSenderRequest.Builder(it.intentSender).build())
+                }
             }
             CadenceTheme(
                 themeMode = state.settings.themeMode,

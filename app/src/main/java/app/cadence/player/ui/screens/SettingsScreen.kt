@@ -88,7 +88,7 @@ fun SettingsScreen(
         }
         Text("Folder filters", style = MaterialTheme.typography.titleMedium)
         Text("Tap a folder to exclude it from the library. Tap again to include it.", style = MaterialTheme.typography.bodySmall)
-        viewModel.folders().take(40).forEach { folder ->
+        state.folders.take(40).forEach { folder ->
             val excluded = folder.path in state.settings.excludedFolders
             FilterChip(
                 selected = excluded,

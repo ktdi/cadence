@@ -3,13 +3,17 @@ package app.cadence.player.playback
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import app.cadence.player.domain.PlaybackUiPolicy
 import app.cadence.player.domain.Track
-import com.google.common.util.concurrent.MoreExecutors
+import com.google.common.util.concurrent.FutureCallback
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,8 +35,11 @@ data class NowPlayingState(
 
 class PlaybackConnection(private val context: Context) {
     private var controller: MediaController? = null
+    private var controllerFuture: ListenableFuture<MediaController>? = null
     private val _state = MutableStateFlow(NowPlayingState())
     val state: StateFlow<NowPlayingState> = _state.asStateFlow()
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -41,24 +48,38 @@ class PlaybackConnection(private val context: Context) {
     }
 
     fun connect() {
-        if (controller != null) return
+        if (controller != null || controllerFuture != null) return
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
-        future.addListener(
-            {
-                val mediaController = future.get()
-                controller = mediaController
-                mediaController.addListener(listener)
-                publish(mediaController)
+        controllerFuture = future
+        Futures.addCallback(
+            future,
+            object : FutureCallback<MediaController> {
+                override fun onSuccess(result: MediaController) {
+                    if (controllerFuture !== future) {
+                        MediaController.releaseFuture(future)
+                        return
+                    }
+                    controller = result
+                    result.addListener(listener)
+                    publish(result)
+                }
+
+                override fun onFailure(t: Throwable) {
+                    if (controllerFuture === future) {
+                        controllerFuture = null
+                    }
+                }
             },
-            MoreExecutors.directExecutor(),
+            ContextCompat.getMainExecutor(context),
         )
     }
 
     fun release() {
         controller?.removeListener(listener)
-        controller?.release()
+        controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
+        controllerFuture = null
     }
 
     fun playPause() {
@@ -105,12 +126,25 @@ class PlaybackConnection(private val context: Context) {
     }
 
     fun refreshPosition() {
-        controller?.let { publish(it) }
+        val player = controller ?: return
+        val position = player.currentPosition.coerceAtLeast(0L)
+        _positionMs.value = position
+        val next = snapshot(player)
+        val current = _state.value
+        if (!PlaybackUiPolicy.isPositionOnlyChange(current, next) && current != next) {
+            _state.value = next
+        }
     }
 
     private fun publish(player: Player) {
+        val next = snapshot(player)
+        _positionMs.value = next.positionMs
+        _state.value = next
+    }
+
+    private fun snapshot(player: Player): NowPlayingState {
         val metadata: MediaMetadata = player.mediaMetadata
-        _state.value = NowPlayingState(
+        return NowPlayingState(
             trackId = player.currentMediaItem?.mediaId?.toLongOrNull(),
             title = metadata.title?.toString().orEmpty(),
             artist = metadata.artist?.toString().orEmpty(),

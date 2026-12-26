@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,7 +47,8 @@ fun LyricsScreen(
     onBack: () -> Unit,
 ) {
     val doc = state.lyrics
-    val active = LrcSynchronizer.activeIndex(doc, state.nowPlaying.positionMs, state.lyricsOffsetMs)
+    val positionMs by viewModel.positionMs.collectAsStateWithLifecycle()
+    val active = LrcSynchronizer.activeIndex(doc, positionMs, state.lyricsOffsetMs)
     val listState = rememberLazyListState()
     var editing by remember { mutableStateOf(false) }
     var draft by remember(doc.raw) { mutableStateOf(doc.raw.ifBlank { LrcParser.serialize(doc) }) }

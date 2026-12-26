@@ -68,23 +68,23 @@ fun LibraryScreen(
                 detailTitle = title
                 detailTracks = tracks
             }
-            2 -> SimpleList(viewModel.albums().map { it.name to "${it.artist} · ${it.trackCount} tracks" }) { index ->
-                val album = viewModel.albums()[index]
+            2 -> SimpleList(state.albums.map { it.name to "${it.artist} · ${it.trackCount} tracks" }) { index ->
+                val album = state.albums[index]
                 detailTitle = album.name
                 detailTracks = viewModel.tracksInAlbum(album.albumId)
             }
-            3 -> SimpleList(viewModel.artists().map { it.name to "${it.trackCount} tracks" }) { index ->
-                val artist = viewModel.artists()[index]
+            3 -> SimpleList(state.artists.map { it.name to "${it.trackCount} tracks" }) { index ->
+                val artist = state.artists[index]
                 detailTitle = artist.name
                 detailTracks = viewModel.tracksByArtist(artist.name)
             }
-            4 -> SimpleList(viewModel.albumArtists().map { it.name to "${it.trackCount} tracks" }) { index ->
-                val artist = viewModel.albumArtists()[index]
+            4 -> SimpleList(state.albumArtists.map { it.name to "${it.trackCount} tracks" }) { index ->
+                val artist = state.albumArtists[index]
                 detailTitle = artist.name
                 detailTracks = viewModel.tracksByAlbumArtist(artist.name)
             }
-            5 -> SimpleList(viewModel.genres().map { it.name to "${it.trackCount} tracks" }) { index ->
-                val genre = viewModel.genres()[index]
+            5 -> SimpleList(state.genres.map { it.name to "${it.trackCount} tracks" }) { index ->
+                val genre = state.genres[index]
                 detailTitle = genre.name
                 detailTracks = viewModel.tracksByGenre(genre.name)
             }
@@ -146,13 +146,13 @@ private fun FolderPane(
     onOpenTracks: (String, List<Track>) -> Unit,
 ) {
     if (state.settings.folderBrowseMode == FolderBrowseMode.FLAT) {
-        SimpleList(viewModel.folders().map { it.name to "${it.trackCount} tracks · ${it.path}" }) { index ->
-            val folder = viewModel.folders()[index]
+        SimpleList(state.folders.map { it.name to "${it.trackCount} tracks · ${it.path}" }) { index ->
+            val folder = state.folders[index]
             onOpenTracks(folder.name, viewModel.tracksInFolder(folder.path).filter { it.folderPath == folder.path })
         }
         return
     }
-    val tree = viewModel.folderTree()
+    val tree = state.folderTree
     val node = findNode(tree, path) ?: tree
     Column {
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -199,7 +199,7 @@ private fun PlaylistPane(
             Text(label, modifier = Modifier.fillMaxWidth().clickable { onOpen(label, viewModel.smart(kind)) }.padding(horizontal = 16.dp, vertical = 12.dp))
         }
         item { Text("Your playlists", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium) }
-        items(viewModel.playlists(), key = { it.id }) { playlist ->
+        items(state.playlists, key = { it.id }) { playlist ->
             Row(Modifier.fillMaxWidth().clickable { onOpen(playlist.name, viewModel.tracksByIds(playlist.trackIds)) }.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(playlist.name, fontWeight = FontWeight.Medium)

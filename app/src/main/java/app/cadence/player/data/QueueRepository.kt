@@ -7,6 +7,7 @@ import app.cadence.player.data.db.QueueItemEntity
 import app.cadence.player.domain.QueueEngine
 import app.cadence.player.domain.QueueSnapshot
 import app.cadence.player.domain.RepeatMode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,45 +18,80 @@ class QueueRepository(private val db: CadenceDatabase) {
     private val mutex = Mutex()
     private val engine = QueueEngine(idGenerator = { System.currentTimeMillis() + (idBump++) })
     private var idBump = 0
+    private val loaded = CompletableDeferred<Unit>()
     private val _queues = MutableStateFlow(engine.allQueues)
     val queues: StateFlow<List<QueueSnapshot>> = _queues.asStateFlow()
     private val _active = MutableStateFlow(engine.active())
     val active: StateFlow<QueueSnapshot> = _active.asStateFlow()
 
     suspend fun load() = mutex.withLock {
-        val stored = db.queueDao().getQueues()
-        if (stored.isEmpty()) {
+        try {
+            val stored = db.queueDao().getQueues()
+            if (stored.isEmpty()) {
+                persistLocked()
+                publishLocked()
+                return
+            }
+            val items = db.queueDao().getAllItems().groupBy { it.queueId }
+            val snapshots = stored.map { entity ->
+                QueueSnapshot(
+                    id = entity.id,
+                    name = entity.name,
+                    trackIds = items[entity.id].orEmpty().sortedBy { it.position }.map { it.trackId },
+                    currentIndex = entity.currentIndex,
+                    positionMs = entity.positionMs,
+                    shuffleEnabled = entity.shuffleEnabled,
+                    repeatMode = runCatching { RepeatMode.valueOf(entity.repeatMode) }.getOrDefault(RepeatMode.OFF),
+                    shuffleOrder = entity.shuffleOrder.split(',').mapNotNull { it.toIntOrNull() },
+                    sortOrder = entity.sortOrder,
+                )
+            }
+            val activeId = db.metaDao().get(KEY_ACTIVE)?.toLongOrNull() ?: snapshots.first().id
+            engine.restore(snapshots, activeId)
+            publishLocked()
+        } finally {
+            loaded.complete(Unit)
+        }
+    }
+
+    suspend fun ensureLoaded() {
+        loaded.await()
+    }
+
+    suspend fun mutate(block: QueueEngine.() -> Unit): QueueSnapshot {
+        ensureLoaded()
+        return mutex.withLock {
+            engine.block()
             persistLocked()
             publishLocked()
-            return
+            engine.active()
         }
-        val items = db.queueDao().getAllItems().groupBy { it.queueId }
-        val snapshots = stored.map { entity ->
-            QueueSnapshot(
-                id = entity.id,
-                name = entity.name,
-                trackIds = items[entity.id].orEmpty().sortedBy { it.position }.map { it.trackId },
-                currentIndex = entity.currentIndex,
-                positionMs = entity.positionMs,
-                shuffleEnabled = entity.shuffleEnabled,
-                repeatMode = runCatching { RepeatMode.valueOf(entity.repeatMode) }.getOrDefault(RepeatMode.OFF),
-                shuffleOrder = entity.shuffleOrder.split(',').mapNotNull { it.toIntOrNull() },
-                sortOrder = entity.sortOrder,
-            )
-        }
-        val activeId = db.metaDao().get(KEY_ACTIVE)?.toLongOrNull() ?: snapshots.first().id
-        engine.restore(snapshots, activeId)
-        publishLocked()
     }
 
-    suspend fun mutate(block: QueueEngine.() -> Unit): QueueSnapshot = mutex.withLock {
-        engine.block()
-        persistLocked()
-        publishLocked()
-        engine.active()
+    suspend fun snapshot(): QueueSnapshot {
+        ensureLoaded()
+        return mutex.withLock { engine.active() }
     }
 
-    fun snapshot(): QueueSnapshot = engine.active()
+    suspend fun updatePlaybackPosition(positionMs: Long) {
+        ensureLoaded()
+        mutex.withLock {
+            engine.setPosition(positionMs)
+            db.queueDao().updatePosition(engine.activeQueueId, engine.active().positionMs)
+            publishLocked()
+        }
+    }
+
+    suspend fun updatePlaybackIndex(index: Int, positionMs: Long) {
+        ensureLoaded()
+        mutex.withLock {
+            engine.setCurrentIndex(index, positionMs)
+            val active = engine.active()
+            db.queueDao().updateIndex(active.id, active.currentIndex, active.positionMs)
+            publishLocked()
+        }
+    }
+
     fun all(): List<QueueSnapshot> = engine.allQueues
     fun engine(): QueueEngine = engine
 

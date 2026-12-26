@@ -1,6 +1,5 @@
 package app.cadence.player.ui.screens
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.TagFields
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.MainViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,6 +45,7 @@ fun TagEditorScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var fields by remember { mutableStateOf(TagFields()) }
     var artwork by remember { mutableStateOf<ByteArray?>(null) }
     val batch = tracks.size > 1
@@ -50,8 +54,11 @@ fun TagEditorScreen(
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
-            artwork = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            artwork?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            scope.launch {
+                artwork = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                }
+            }
         }
     }
     Scaffold(

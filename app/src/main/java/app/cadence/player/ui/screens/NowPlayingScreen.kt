@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -80,6 +81,7 @@ fun NowPlayingScreen(
     var showSpeed by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
     val now = state.nowPlaying
+    val positionMs by viewModel.positionMs.collectAsStateWithLifecycle()
     val favorite = track?.id in state.favorites
     Box(
         Modifier
@@ -123,12 +125,12 @@ fun NowPlayingScreen(
             Spacer(Modifier.height(16.dp))
             val duration = now.durationMs.coerceAtLeast(1L).toFloat()
             Slider(
-                value = now.positionMs.toFloat().coerceIn(0f, duration),
+                value = positionMs.toFloat().coerceIn(0f, duration),
                 onValueChange = { viewModel.seekTo(it.toLong()) },
                 valueRange = 0f..duration,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatDuration(now.positionMs), color = Color.White.copy(alpha = 0.8f))
+                Text(formatDuration(positionMs), color = Color.White.copy(alpha = 0.8f))
                 Text(formatDuration(now.durationMs), color = Color.White.copy(alpha = 0.8f))
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

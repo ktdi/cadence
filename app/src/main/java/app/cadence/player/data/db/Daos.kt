@@ -39,6 +39,12 @@ interface QueueDao {
     @Query("DELETE FROM queue_items")
     suspend fun deleteAllItems()
 
+    @Query("UPDATE queues SET positionMs = :positionMs WHERE id = :id")
+    suspend fun updatePosition(id: Long, positionMs: Long)
+
+    @Query("UPDATE queues SET currentIndex = :index, positionMs = :positionMs WHERE id = :id")
+    suspend fun updateIndex(id: Long, index: Int, positionMs: Long)
+
     @Transaction
     suspend fun replaceQueue(queue: QueueEntity, items: List<QueueItemEntity>) {
         upsertQueue(queue)

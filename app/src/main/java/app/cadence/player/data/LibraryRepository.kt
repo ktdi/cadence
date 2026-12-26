@@ -15,10 +15,12 @@ import app.cadence.player.domain.SearchResults
 import app.cadence.player.domain.SmartPlaylistEngine
 import app.cadence.player.domain.SmartPlaylistKind
 import app.cadence.player.domain.Track
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 class LibraryRepository(
     private val scanner: MediaStoreScanner,
@@ -35,6 +37,8 @@ class LibraryRepository(
     val stats: StateFlow<Map<Long, PlayStats>> = _stats.asStateFlow()
     private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
+    @Volatile
+    private var trackMap: Map<Long, Track> = emptyMap()
 
     suspend fun refresh() {
         _scanning.value = true
@@ -45,7 +49,9 @@ class LibraryRepository(
                 includedFolders = settings.includedFolders,
                 excludedFolders = settings.excludedFolders,
             )
-            _tracks.value = scanner.scan(filters)
+            val scanned = scanner.scan(filters)
+            trackMap = withContext(Dispatchers.Default) { scanned.associateBy { it.id } }
+            _tracks.value = scanned
             _favorites.value = db.favoriteDao().getIds().toSet()
             _stats.value = db.playStatsDao().getAll().associate {
                 it.trackId to PlayStats(it.trackId, it.playCount, it.lastPlayedAt)
@@ -56,12 +62,9 @@ class LibraryRepository(
         }
     }
 
-    fun track(id: Long): Track? = _tracks.value.firstOrNull { it.id == id }
+    fun track(id: Long): Track? = trackMap[id] ?: _tracks.value.firstOrNull { it.id == id }
 
-    fun tracksByIds(ids: List<Long>): List<Track> {
-        val map = _tracks.value.associateBy { it.id }
-        return ids.mapNotNull { map[it] }
-    }
+    fun tracksByIds(ids: List<Long>): List<Track> = ids.mapNotNull { track(it) }
 
     fun search(query: String): SearchResults = LibraryOrganizer.search(_tracks.value, query)
 
