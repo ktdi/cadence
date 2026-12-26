@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cadence</string>
+    <string name="widget_name">Cadence playback</string>
+    <string name="widget_description">Play, pause, and skip tracks without opening the app.</string>
+    <string name="notification_channel_playback">Playback</string>
+    <string name="permission_rationale">Cadence needs access to audio files on this device so it can build your offline library.</string>
+</resources>
