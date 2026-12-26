@@ -8,12 +8,15 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,8 +36,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -175,12 +176,13 @@ private fun CadenceRootContent(
                     if (state.nowPlaying.hasMedia) {
                         MiniPlayer(state, viewModel, onExpand = { overlay = Overlay.NOW_PLAYING })
                     }
-                    NavigationBar {
-                        NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Rounded.LibraryMusic, null) }, label = { Text("Library", maxLines = 1) })
-                        NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Rounded.Search, null) }, label = { Text("Search", maxLines = 1) })
-                        NavigationBarItem(tab == 2, { tab = 2; overlay = Overlay.QUEUES }, { Icon(Icons.Rounded.QueueMusic, null) }, label = { Text("Queues", maxLines = 1) })
-                        NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Rounded.Settings, null) }, label = { Text("Settings", maxLines = 1) })
-                    }
+                    CompactBottomBar(
+                        selected = tab,
+                        onLibrary = { tab = 0 },
+                        onSearch = { tab = 1 },
+                        onQueues = { tab = 2; overlay = Overlay.QUEUES },
+                        onSettings = { tab = 3 },
+                    )
                 }
             },
         ) { padding ->
@@ -234,6 +236,62 @@ private fun CadenceRootContent(
         if (overlay == Overlay.QUEUES) QueuesScreen(state, viewModel) { overlay = Overlay.NONE; tab = 0 }
         if (overlay == Overlay.EQ) EqualizerScreen(state, viewModel) { overlay = Overlay.NOW_PLAYING }
         if (overlay == Overlay.TAGS) TagEditorScreen(tagTracks, viewModel) { overlay = Overlay.NONE }
+    }
+}
+
+@Composable
+private fun CompactBottomBar(
+    selected: Int,
+    onLibrary: () -> Unit,
+    onSearch: () -> Unit,
+    onQueues: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    Surface(tonalElevation = 3.dp) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(layout.navBarHeight.dp)
+                .padding(vertical = layout.navBarVerticalPadding.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CompactBottomBarItem(selected == 0, "Library", Icons.Rounded.LibraryMusic, onLibrary, Modifier.weight(1f))
+            CompactBottomBarItem(selected == 1, "Search", Icons.Rounded.Search, onSearch, Modifier.weight(1f))
+            CompactBottomBarItem(selected == 2, "Queues", Icons.Rounded.QueueMusic, onQueues, Modifier.weight(1f))
+            CompactBottomBarItem(selected == 3, "Settings", Icons.Rounded.Settings, onSettings, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun CompactBottomBarItem(
+    selected: Boolean,
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val layout = LocalCadenceLayout.current
+    val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+    Column(
+        modifier
+            .fillMaxSize()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(layout.navBarIconSize.dp))
+        Text(
+            label,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = if (layout.isCompact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+        )
     }
 }
 

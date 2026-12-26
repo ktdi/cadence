@@ -110,6 +110,37 @@ data class CadenceLayoutMetrics(
             DensityTier.REGULAR -> 12f
         }
 
+    val libraryTabRowHeight: Float
+        get() = when (density) {
+            DensityTier.EXTRA_COMPACT -> 34f
+            DensityTier.COMPACT -> 38f
+            DensityTier.REGULAR -> 42f
+        }
+
+    val navBarHeight: Float
+        get() = when (density) {
+            DensityTier.EXTRA_COMPACT -> 52f
+            DensityTier.COMPACT -> 56f
+            DensityTier.REGULAR -> 64f
+        }
+
+    val navBarIconSize: Float
+        get() = when (density) {
+            DensityTier.EXTRA_COMPACT -> 20f
+            DensityTier.COMPACT -> 22f
+            DensityTier.REGULAR -> 22f
+        }
+
+    val navBarVerticalPadding: Float
+        get() = when (density) {
+            DensityTier.EXTRA_COMPACT -> 2f
+            DensityTier.COMPACT -> 3f
+            DensityTier.REGULAR -> 4f
+        }
+
+    val settingsTabRowMinHeight: Float
+        get() = if (isExtraCompact) 44f else 48f
+
     val nowPlayingHorizontalPadding: Float
         get() = when (density) {
             DensityTier.EXTRA_COMPACT -> 10f

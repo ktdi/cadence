@@ -12,6 +12,7 @@ import app.cadence.player.data.db.QueueEntity
 import app.cadence.player.data.db.QueueItemEntity
 import app.cadence.player.data.prefs.CadenceSettings
 import app.cadence.player.data.prefs.UserPreferences
+import app.cadence.player.domain.LibraryTabLayout
 import app.cadence.player.domain.RepeatMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -118,7 +119,7 @@ class BackupManager(
                 }
             },
         )
-        root.put("settings", settingsToJson(settings))
+        root.put("settings", SettingsBackupCodec.toJson(settings))
         return root.toString(2)
     }
 
@@ -207,29 +208,56 @@ class BackupManager(
         if (active > 0) prefs.update { it.copy(activeQueueId = active) }
     }
 
-    private fun settingsToJson(settings: CadenceSettings) = JSONObject()
-        .put("themeMode", settings.themeMode.name)
-        .put("dynamicColor", settings.dynamicColor)
-        .put("accentArgb", settings.accentArgb)
-        .put("minDurationMs", settings.minDurationMs)
-        .put("crossfadeMs", settings.crossfadeMs)
-        .put("playbackSpeed", settings.playbackSpeed.toDouble())
-        .put("playbackPitch", settings.playbackPitch.toDouble())
-        .put("replayGainEnabled", settings.replayGainEnabled)
-        .put("eqEnabled", settings.eqEnabled)
-
     private suspend fun applySettings(obj: JSONObject) {
-        prefs.update { current ->
-            current.copy(
-                dynamicColor = obj.optBoolean("dynamicColor", current.dynamicColor),
-                accentArgb = obj.optInt("accentArgb", current.accentArgb),
-                minDurationMs = obj.optLong("minDurationMs", current.minDurationMs),
-                crossfadeMs = obj.optInt("crossfadeMs", current.crossfadeMs),
-                playbackSpeed = obj.optDouble("playbackSpeed", current.playbackSpeed.toDouble()).toFloat(),
-                playbackPitch = obj.optDouble("playbackPitch", current.playbackPitch.toDouble()).toFloat(),
-                replayGainEnabled = obj.optBoolean("replayGainEnabled", current.replayGainEnabled),
-                eqEnabled = obj.optBoolean("eqEnabled", current.eqEnabled),
-            )
-        }
+        prefs.update { current -> SettingsBackupCodec.apply(current, obj) }
     }
 }
+
+/**
+ * JSON helpers for settings backup. Kept free of Android framework types besides org.json
+ * so restore stays backward-compatible when older backups omit newer fields.
+ */
+object SettingsBackupCodec {
+    fun toJson(settings: CadenceSettings): JSONObject {
+        val tabs = settings.libraryTabs.normalized()
+        return JSONObject()
+            .put("themeMode", settings.themeMode.name)
+            .put("dynamicColor", settings.dynamicColor)
+            .put("accentArgb", settings.accentArgb)
+            .put("minDurationMs", settings.minDurationMs)
+            .put("crossfadeMs", settings.crossfadeMs)
+            .put("playbackSpeed", settings.playbackSpeed.toDouble())
+            .put("playbackPitch", settings.playbackPitch.toDouble())
+            .put("replayGainEnabled", settings.replayGainEnabled)
+            .put("eqEnabled", settings.eqEnabled)
+            .put("libraryTabOrder", JSONArray(tabs.order.map { it.name }))
+            .put("hiddenLibraryTabs", JSONArray(tabs.order.filter { it in tabs.hidden }.map { it.name }))
+    }
+
+    fun apply(current: CadenceSettings, obj: JSONObject): CadenceSettings {
+        val restoredTabs = if (obj.has("libraryTabOrder") || obj.has("hiddenLibraryTabs")) {
+            LibraryTabLayout.fromBackup(
+                orderNames = obj.optJSONArray("libraryTabOrder")?.toStringList(),
+                hiddenNames = obj.optJSONArray("hiddenLibraryTabs")?.toStringList(),
+            )
+        } else {
+            current.libraryTabs.normalized()
+        }
+        return current.copy(
+            dynamicColor = obj.optBoolean("dynamicColor", current.dynamicColor),
+            accentArgb = obj.optInt("accentArgb", current.accentArgb),
+            minDurationMs = obj.optLong("minDurationMs", current.minDurationMs),
+            crossfadeMs = obj.optInt("crossfadeMs", current.crossfadeMs),
+            playbackSpeed = obj.optDouble("playbackSpeed", current.playbackSpeed.toDouble()).toFloat(),
+            playbackPitch = obj.optDouble("playbackPitch", current.playbackPitch.toDouble()).toFloat(),
+            replayGainEnabled = obj.optBoolean("replayGainEnabled", current.replayGainEnabled),
+            eqEnabled = obj.optBoolean("eqEnabled", current.eqEnabled),
+            libraryTabs = restoredTabs,
+        )
+    }
+
+    private fun JSONArray.toStringList(): List<String> = buildList {
+        for (i in 0 until length()) add(optString(i))
+    }
+}
+

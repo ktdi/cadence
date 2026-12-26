@@ -11,6 +11,8 @@ import app.cadence.player.domain.AbRepeatState
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.LibraryIndex
 import app.cadence.player.domain.LibraryOrganizer
+import app.cadence.player.domain.LibraryTab
+import app.cadence.player.domain.LibraryTabLayout
 import app.cadence.player.domain.LrcDocument
 import app.cadence.player.domain.M3uCodec
 import app.cadence.player.domain.PlaybackUiPolicy
@@ -63,6 +65,7 @@ data class LibraryUiState(
     val folders: List<app.cadence.player.domain.FolderGroup> = emptyList(),
     val folderTree: app.cadence.player.domain.FolderNode = LibraryIndex.EMPTY.folderTree,
     val playlists: List<app.cadence.player.domain.Playlist> = emptyList(),
+    val selectedLibraryTab: LibraryTab = LibraryTab.SONGS,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -80,48 +83,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val abRepeat = MutableStateFlow(AbRepeatState())
     private val settingsState = MutableStateFlow(CadenceSettings())
     private val libraryIndex = MutableStateFlow(LibraryIndex.EMPTY)
+    private val selectedLibraryTab = MutableStateFlow(LibraryTab.SONGS)
 
     val positionMs: StateFlow<Long> = container.playback.positionMs
 
     val uiState: StateFlow<LibraryUiState> = combine(
-        combine(container.library.tracks, container.library.scanning, container.library.favorites) { t, s, f -> Triple(t, s, f) },
-        combine(container.queues.queues, container.queues.active, container.playback.state) { q, a, n -> Triple(q, a, n) },
-        combine(searchQuery, searchResults, lyrics, lyricsOffset) { q, results, l, o -> SearchLyrics(q, results, l, o) },
-        combine(selectedIds, selectionMode, message) { s, m, msg -> Triple(s, m, msg) },
-        combine(settingsState, pendingWrite, abRepeat, libraryIndex, container.library.playlists) { set, pending, ab, index, lists ->
-            ExtraUi(set, pending, ab, index, lists)
+        combine(
+            combine(container.library.tracks, container.library.scanning, container.library.favorites) { t, s, f -> Triple(t, s, f) },
+            combine(container.queues.queues, container.queues.active, container.playback.state) { q, a, n -> Triple(q, a, n) },
+            combine(searchQuery, searchResults, lyrics, lyricsOffset) { q, results, l, o -> SearchLyrics(q, results, l, o) },
+            combine(selectedIds, selectionMode, message) { s, m, msg -> Triple(s, m, msg) },
+            combine(settingsState, pendingWrite, abRepeat, libraryIndex, container.library.playlists) { set, pending, ab, index, lists ->
+                ExtraUi(set, pending, ab, index, lists)
+            },
+        ) { library, playback, search, selection, extra ->
+            LibraryUiState(
+                tracks = library.first,
+                scanning = library.second,
+                favorites = library.third,
+                queues = playback.first,
+                activeQueue = playback.second,
+                nowPlaying = playback.third,
+                settings = extra.settings,
+                searchQuery = search.query,
+                searchResults = search.results,
+                lyrics = search.lyrics,
+                lyricsOffsetMs = search.offset,
+                selectedIds = selection.first,
+                selectionMode = selection.second,
+                message = selection.third,
+                pendingWrite = extra.pending,
+                abRepeat = extra.abRepeat,
+                albums = extra.index.albums,
+                artists = extra.index.artists,
+                albumArtists = extra.index.albumArtists,
+                genres = extra.index.genres,
+                folders = extra.index.folders,
+                folderTree = extra.index.folderTree,
+                playlists = extra.playlists,
+            )
         },
-    ) { library, playback, search, selection, extra ->
-        LibraryUiState(
-            tracks = library.first,
-            scanning = library.second,
-            favorites = library.third,
-            queues = playback.first,
-            activeQueue = playback.second,
-            nowPlaying = playback.third,
-            settings = extra.settings,
-            searchQuery = search.query,
-            searchResults = search.results,
-            lyrics = search.lyrics,
-            lyricsOffsetMs = search.offset,
-            selectedIds = selection.first,
-            selectionMode = selection.second,
-            message = selection.third,
-            pendingWrite = extra.pending,
-            abRepeat = extra.abRepeat,
-            albums = extra.index.albums,
-            artists = extra.index.artists,
-            albumArtists = extra.index.albumArtists,
-            genres = extra.index.genres,
-            folders = extra.index.folders,
-            folderTree = extra.index.folderTree,
-            playlists = extra.playlists,
-        )
+        selectedLibraryTab,
+    ) { state, tab ->
+        state.copy(selectedLibraryTab = state.settings.libraryTabs.resolveActive(tab))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init {
         container.playback.connect()
-        viewModelScope.launch { container.prefs.settings.collect { settingsState.value = it } }
+        viewModelScope.launch {
+            container.prefs.settings.collect { settings ->
+                settingsState.value = settings
+                selectedLibraryTab.value = settings.libraryTabs.resolveActive(selectedLibraryTab.value)
+            }
+        }
         viewModelScope.launch {
             container.library.tracks.collectLatest { tracks ->
                 libraryIndex.value = withContext(Dispatchers.Default) { LibraryIndex.from(tracks) }
@@ -401,6 +415,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setTheme(mode: ThemeMode) = updateSettings { it.copy(themeMode = mode) }
     fun setFolderMode(mode: FolderBrowseMode) = updateSettings { it.copy(folderBrowseMode = mode) }
+
+    fun selectLibraryTab(tab: LibraryTab) {
+        selectedLibraryTab.value = settingsState.value.libraryTabs.resolveActive(tab)
+    }
+
+    fun setLibraryTabVisible(tab: LibraryTab, visible: Boolean) {
+        updateLibraryTabs { it.setVisible(tab, visible) }
+    }
+
+    fun moveLibraryTab(tab: LibraryTab, delta: Int) {
+        updateLibraryTabs { it.move(tab, delta) }
+    }
+
+    fun resetLibraryTabs() {
+        updateLibraryTabs { it.reset() }
+    }
+
+    private fun updateLibraryTabs(transform: (LibraryTabLayout) -> LibraryTabLayout) {
+        updateSettings { settings ->
+            val next = transform(settings.libraryTabs).normalized()
+            selectedLibraryTab.value = next.resolveActive(selectedLibraryTab.value)
+            settings.copy(libraryTabs = next)
+        }
+    }
 
     fun setLyricsOffset(offset: Long) {
         lyricsOffset.value = offset
