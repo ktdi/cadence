@@ -21,14 +21,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SkipNext
+import app.cadence.player.ui.icons.CadenceIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -258,9 +255,9 @@ private fun CompactBottomBar(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CompactBottomBarItem(selected == 0, "Library", Icons.Rounded.LibraryMusic, onLibrary, Modifier.weight(1f))
+            CompactBottomBarItem(selected == 0, "Library", CadenceIcons.LibraryMusic, onLibrary, Modifier.weight(1f))
             CompactBottomBarItem(selected == 1, "Search", Icons.Rounded.Search, onSearch, Modifier.weight(1f))
-            CompactBottomBarItem(selected == 2, "Queues", Icons.Rounded.QueueMusic, onQueues, Modifier.weight(1f))
+            CompactBottomBarItem(selected == 2, "Queues", CadenceIcons.QueueMusic, onQueues, Modifier.weight(1f))
             CompactBottomBarItem(selected == 3, "Settings", Icons.Rounded.Settings, onSettings, Modifier.weight(1f))
         }
     }
@@ -327,17 +324,22 @@ private fun MiniPlayer(state: LibraryUiState, viewModel: MainViewModel, onExpand
                 .padding(layout.miniPlayerPadding.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AlbumArt(viewModel.currentTrack(), Modifier.size(layout.miniPlayerArt.dp), corner = layout.trackArtCorner.dp)
+            AlbumArt(
+                viewModel.currentTrack(),
+                Modifier.size(layout.miniPlayerArt.dp),
+                corner = layout.trackArtCorner.dp,
+                sizeHint = layout.miniPlayerArt.dp,
+            )
             Spacer(Modifier.width(if (layout.isCompact) 8.dp else 10.dp))
             Column(Modifier.weight(1f).padding(end = 4.dp)) {
                 Text(state.nowPlaying.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                 Text(state.nowPlaying.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
             IconButton(onClick = viewModel::playPause, modifier = Modifier.size(layout.miniPlayerButton.dp)) {
-                Icon(if (state.nowPlaying.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play")
+                Icon(if (state.nowPlaying.isPlaying) CadenceIcons.Pause else Icons.Rounded.PlayArrow, "Play")
             }
             IconButton(onClick = viewModel::next, modifier = Modifier.size(layout.miniPlayerButton.dp)) {
-                Icon(Icons.Rounded.SkipNext, "Next")
+                Icon(CadenceIcons.SkipNext, "Next")
             }
             if (layout.showMiniPlayerOpenLabel) {
                 TextButton(onClick = onExpand) { Text("Open") }
@@ -363,7 +365,7 @@ private fun SearchPane(
         )
         val songs = state.searchResults.songs
         androidx.compose.foundation.lazy.LazyColumn {
-            items(songs.size) { index ->
+            items(songs.size, key = { songs[it].id }, contentType = { "track" }) { index ->
                 val track = songs[index]
                 TrackRow(
                     track = track,

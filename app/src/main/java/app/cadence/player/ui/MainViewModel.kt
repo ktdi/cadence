@@ -25,6 +25,7 @@ import app.cadence.player.domain.ThemeMode
 import app.cadence.player.domain.Track
 import app.cadence.player.playback.NowPlayingState
 import app.cadence.player.playback.PlaybackService
+import app.cadence.player.ui.components.AlbumArtLoader
 import app.cadence.player.widget.PlaybackWidgetProvider
 import app.cadence.player.widget.WidgetState
 import kotlinx.coroutines.Dispatchers
@@ -129,7 +130,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init {
-        container.playback.connect()
         viewModelScope.launch {
             container.prefs.settings.collect { settings ->
                 settingsState.value = settings
@@ -138,7 +138,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             container.library.tracks.collectLatest { tracks ->
-                libraryIndex.value = withContext(Dispatchers.Default) { LibraryIndex.from(tracks) }
+                val skeleton = LibraryIndex.skeleton(tracks)
+                libraryIndex.value = skeleton
+                val active = settingsState.value.libraryTabs.resolveActive(selectedLibraryTab.value)
+                val withActive = withContext(Dispatchers.Default) { skeleton.withTab(active) }
+                libraryIndex.value = withActive
+                libraryIndex.value = withContext(Dispatchers.Default) { withActive.withAllTabs() }
             }
         }
         viewModelScope.launch {
@@ -155,10 +160,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             while (isActive) {
                 container.playback.refreshPosition()
                 val now = container.playback.state.value
-                WidgetState.title = now.title.ifBlank { "Cadence" }
-                WidgetState.artist = now.artist.ifBlank { "Nothing playing" }
-                WidgetState.playing = now.isPlaying
-                delay(400)
+                val title = now.title.ifBlank { "Cadence" }
+                val artist = now.artist.ifBlank { "Nothing playing" }
+                if (WidgetState.title != title || WidgetState.artist != artist || WidgetState.playing != now.isPlaying) {
+                    WidgetState.title = title
+                    WidgetState.artist = artist
+                    WidgetState.playing = now.isPlaying
+                }
+                delay(if (now.isPlaying) 400 else 1_000)
             }
         }
         viewModelScope.launch {
@@ -186,8 +195,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onFirstFrame() {
+        container.playback.connect()
+    }
+
     fun onPermissionGranted() {
         viewModelScope.launch {
+            container.library.loadCached()
+            container.playback.reloadQueue(play = false)
             container.library.refresh()
             container.playback.reloadQueue(play = false)
         }
@@ -417,7 +432,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setFolderMode(mode: FolderBrowseMode) = updateSettings { it.copy(folderBrowseMode = mode) }
 
     fun selectLibraryTab(tab: LibraryTab) {
-        selectedLibraryTab.value = settingsState.value.libraryTabs.resolveActive(tab)
+        val resolved = settingsState.value.libraryTabs.resolveActive(tab)
+        selectedLibraryTab.value = resolved
+        if (!libraryIndex.value.isIndexed(resolved)) {
+            viewModelScope.launch {
+                libraryIndex.value = withContext(Dispatchers.Default) { libraryIndex.value.withTab(resolved) }
+            }
+        }
     }
 
     fun setLibraryTabVisible(tab: LibraryTab, visible: Boolean) {
@@ -503,6 +524,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             when (val result = container.tagEditor.write(track, fields, artwork)) {
                 TagWriteResult.Success -> {
+                    AlbumArtLoader.invalidate()
                     container.library.refresh()
                     message.value = "Tags saved"
                 }
@@ -516,6 +538,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             when (val result = container.tagEditor.writeBatch(selectedTracks(), fields)) {
                 TagWriteResult.Success -> {
+                    AlbumArtLoader.invalidate()
                     container.library.refresh()
                     clearSelection()
                     message.value = "Batch tags saved"
@@ -532,6 +555,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             when (val result = pending.retry()) {
                 TagWriteResult.Success -> {
                     pendingWrite.value = null
+                    AlbumArtLoader.invalidate()
                     container.library.refresh()
                     message.value = "Tags saved"
                 }

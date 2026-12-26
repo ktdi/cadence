@@ -5,10 +5,12 @@ import app.cadence.player.data.db.FavoriteEntity
 import app.cadence.player.data.db.PlayStatsEntity
 import app.cadence.player.data.db.PlaylistEntity
 import app.cadence.player.data.db.PlaylistItemEntity
+import app.cadence.player.data.db.TrackEntity
 import app.cadence.player.data.media.MediaStoreScanner
 import app.cadence.player.data.prefs.UserPreferences
 import app.cadence.player.domain.LibraryFilters
 import app.cadence.player.domain.LibraryOrganizer
+import app.cadence.player.domain.LibraryScanDiff
 import app.cadence.player.domain.PlayStats
 import app.cadence.player.domain.Playlist
 import app.cadence.player.domain.SearchResults
@@ -20,6 +22,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class LibraryRepository(
@@ -27,6 +31,7 @@ class LibraryRepository(
     private val db: CadenceDatabase,
     private val prefs: UserPreferences,
 ) {
+    private val mutex = Mutex()
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
     val tracks: StateFlow<List<Track>> = _tracks.asStateFlow()
     private val _scanning = MutableStateFlow(false)
@@ -39,24 +44,55 @@ class LibraryRepository(
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
     @Volatile
     private var trackMap: Map<Long, Track> = emptyMap()
+    @Volatile
+    private var cachedLoaded = false
 
-    suspend fun refresh() {
+    suspend fun loadCached() = mutex.withLock {
+        if (cachedLoaded && _tracks.value.isNotEmpty()) return
+        withContext(Dispatchers.IO) {
+            val cached = db.trackDao().getAll().map { it.toTrack() }
+            if (cached.isNotEmpty()) {
+                publishFiltered(cached, currentFilters())
+            }
+            loadSidecarState()
+            cachedLoaded = true
+        }
+    }
+
+    suspend fun refresh() = mutex.withLock {
         _scanning.value = true
         try {
-            val settings = prefs.settings.first()
-            val filters = LibraryFilters(
-                minDurationMs = settings.minDurationMs,
-                includedFolders = settings.includedFolders,
-                excludedFolders = settings.excludedFolders,
-            )
-            val scanned = scanner.scan(filters)
-            trackMap = withContext(Dispatchers.Default) { scanned.associateBy { it.id } }
-            _tracks.value = scanned
-            _favorites.value = db.favoriteDao().getIds().toSet()
-            _stats.value = db.playStatsDao().getAll().associate {
-                it.trackId to PlayStats(it.trackId, it.playCount, it.lastPlayedAt)
+            withContext(Dispatchers.IO) {
+                if (!cachedLoaded) {
+                    val cached = db.trackDao().getAll().map { it.toTrack() }
+                    if (cached.isNotEmpty()) publishFiltered(cached, currentFilters())
+                    cachedLoaded = true
+                }
+                val filters = currentFilters()
+                val cachedEntities = db.trackDao().getAll()
+                val live = scanner.scanFingerprints()
+                val diff = LibraryScanDiff.diff(cachedEntities.map { it.fingerprint() }, live)
+                val merged = if (!diff.hasChanges && cachedEntities.isNotEmpty()) {
+                    cachedEntities.map { it.toTrack() }
+                } else {
+                    val next = if (cachedEntities.isEmpty() || diff.dirtyIds.size > cachedEntities.size / 2) {
+                        scanner.scanAll()
+                    } else {
+                        val unchanged = cachedEntities
+                            .filter { it.id in diff.unchanged }
+                            .map { it.toTrack() }
+                        unchanged + scanner.scanIds(diff.dirtyIds)
+                    }.sortedBy { it.title.lowercase() }
+                    db.trackDao().applyDiff(
+                        upserts = next.filter { cachedEntities.isEmpty() || it.id in diff.dirtyIds }
+                            .map { TrackEntity.from(it) },
+                        removedIds = diff.removed.toList(),
+                    )
+                    next
+                }
+                publishFiltered(merged, filters)
+                loadSidecarState()
             }
-            reloadPlaylists()
         } finally {
             _scanning.value = false
         }
@@ -122,6 +158,29 @@ class LibraryRepository(
 
     suspend fun replacePlaylistTracks(id: Long, trackIds: List<Long>) {
         db.playlistDao().replaceItems(id, trackIds.mapIndexed { i, trackId -> PlaylistItemEntity(id, i, trackId) })
+        reloadPlaylists()
+    }
+
+    private suspend fun currentFilters(): LibraryFilters {
+        val settings = prefs.settings.first()
+        return LibraryFilters(
+            minDurationMs = settings.minDurationMs,
+            includedFolders = settings.includedFolders,
+            excludedFolders = settings.excludedFolders,
+        )
+    }
+
+    private fun publishFiltered(tracks: List<Track>, filters: LibraryFilters) {
+        val filtered = LibraryOrganizer.applyFilters(tracks, filters)
+        trackMap = filtered.associateBy { it.id }
+        _tracks.value = filtered
+    }
+
+    private suspend fun loadSidecarState() {
+        _favorites.value = db.favoriteDao().getIds().toSet()
+        _stats.value = db.playStatsDao().getAll().associate {
+            it.trackId to PlayStats(it.trackId, it.playCount, it.lastPlayedAt)
+        }
         reloadPlaylists()
     }
 

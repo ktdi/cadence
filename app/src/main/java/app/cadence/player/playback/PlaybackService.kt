@@ -300,14 +300,17 @@ class PlaybackService : MediaLibraryService() {
     private fun startProgressLoop() {
         progressJob = scope.launch {
             while (isActive) {
-                delay(250)
+                val playing = player.isPlaying
+                delay(if (playing) 250 else 1_000)
                 val a = abPointA
                 val b = abPointB
                 if (a != null && b != null && b > a && player.currentPosition >= b) {
                     player.seekTo(a)
                 }
-                applyCrossfade()
-                if (player.isPlaying) persistPlayback(throttled = true)
+                if (playing) {
+                    applyCrossfade()
+                    persistPlayback(throttled = true)
+                }
             }
         }
     }
