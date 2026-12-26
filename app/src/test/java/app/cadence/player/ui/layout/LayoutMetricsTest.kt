@@ -89,6 +89,21 @@ class LayoutMetricsTest {
         assertThat(compact.listVerticalPadding).isLessThan(regular.listVerticalPadding)
         assertThat(compact.showMiniPlayerOpenLabel).isFalse()
         assertThat(regular.showMiniPlayerOpenLabel).isTrue()
+        assertThat(compact.navBarHeight).isLessThan(regular.navBarHeight)
+        assertThat(regular.navBarHeight).isLessThan(80f)
+        assertThat(compact.libraryTabRowHeight).isLessThan(regular.libraryTabRowHeight)
+        assertThat(regular.libraryTabRowHeight).isLessThan(48f)
+    }
+
+    @Test
+    fun compactBottomChromeStaysShortOnThreeAndFourInchScreens() {
+        val threeInch = CadenceLayout.metrics(280f, 480f)
+        val fourInch = CadenceLayout.metrics(360f, 640f)
+        assertThat(threeInch.navBarHeight).isAtMost(52f)
+        assertThat(fourInch.navBarHeight).isAtMost(56f)
+        assertThat(threeInch.libraryTabRowHeight).isAtMost(34f)
+        assertThat(fourInch.libraryTabRowHeight).isAtMost(38f)
+        assertThat(threeInch.settingsTabRowMinHeight).isAtLeast(44f)
     }
 
     @Test

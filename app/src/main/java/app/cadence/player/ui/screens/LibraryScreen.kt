@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -25,7 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,6 +38,7 @@ import app.cadence.player.domain.ArtistGroup
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.FolderNode
 import app.cadence.player.domain.GenreGroup
+import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.SmartPlaylistKind
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.LibraryUiState
@@ -46,8 +47,6 @@ import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.TrackRow
 import app.cadence.player.ui.layout.LocalCadenceLayout
 
-private val tabs = listOf("Songs", "Folders", "Albums", "Artists", "Album artists", "Genres", "Playlists")
-
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
@@ -55,7 +54,9 @@ fun LibraryScreen(
     onEditTags: (List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
-    var tab by remember { mutableIntStateOf(0) }
+    val visibleTabs = state.settings.libraryTabs.visibleTabs()
+    val selectedTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab)
+    val selectedIndex = visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
     var detailTitle by remember { mutableStateOf<String?>(null) }
     var detailTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var folderPath by remember { mutableStateOf("") }
@@ -80,47 +81,49 @@ fun LibraryScreen(
             return
         }
         ScrollableTabRow(
-            selectedTabIndex = tab,
+            selectedTabIndex = selectedIndex,
             edgePadding = layout.tabEdgePadding.dp,
+            modifier = Modifier.height(layout.libraryTabRowHeight.dp),
         ) {
-            tabs.forEachIndexed { index, title ->
+            visibleTabs.forEach { libraryTab ->
                 Tab(
-                    selected = tab == index,
-                    onClick = { tab = index },
+                    selected = selectedTab == libraryTab,
+                    onClick = { viewModel.selectLibraryTab(libraryTab) },
+                    modifier = Modifier.height(layout.libraryTabRowHeight.dp),
                     text = {
                         Text(
-                            title,
+                            libraryTab.label,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = if (layout.isCompact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
+                            style = if (layout.isCompact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                         )
                     },
                 )
             }
         }
-        when (tab) {
-            0 -> TrackList(state.tracks, state, viewModel, onEditTags)
-            1 -> FolderPane(state, viewModel, folderPath, { folderPath = it }) { title, tracks ->
+        when (selectedTab) {
+            LibraryTab.SONGS -> TrackList(state.tracks, state, viewModel, onEditTags)
+            LibraryTab.FOLDERS -> FolderPane(state, viewModel, folderPath, { folderPath = it }) { title, tracks ->
                 detailTitle = title
                 detailTracks = tracks
             }
-            2 -> AlbumGrid(state.albums) { album ->
+            LibraryTab.ALBUMS -> AlbumGrid(state.albums) { album ->
                 detailTitle = album.name
                 detailTracks = viewModel.tracksInAlbum(album.albumId)
             }
-            3 -> ArtistGrid(state.artists) { artist ->
+            LibraryTab.ARTISTS -> ArtistGrid(state.artists) { artist ->
                 detailTitle = artist.name
                 detailTracks = viewModel.tracksByArtist(artist.name)
             }
-            4 -> ArtistGrid(state.albumArtists) { artist ->
+            LibraryTab.ALBUM_ARTISTS -> ArtistGrid(state.albumArtists) { artist ->
                 detailTitle = artist.name
                 detailTracks = viewModel.tracksByAlbumArtist(artist.name)
             }
-            5 -> GenreGrid(state.genres) { genre ->
+            LibraryTab.GENRES -> GenreGrid(state.genres) { genre ->
                 detailTitle = genre.name
                 detailTracks = viewModel.tracksByGenre(genre.name)
             }
-            else -> PlaylistPane(state, viewModel) { title, tracks ->
+            LibraryTab.PLAYLISTS -> PlaylistPane(state, viewModel) { title, tracks ->
                 detailTitle = title
                 detailTracks = tracks
             }

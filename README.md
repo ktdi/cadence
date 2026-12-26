@@ -16,6 +16,7 @@ The app targets **Android 9 (API 28) and above**. It never requests the `INTERNE
 - Fast MediaStore scanner with manual rescan
 - Minimum duration filter and folder exclude filters
 - Songs, folders (flat list and directory tree with breadcrumbs), albums, artists, album artists, genres, and playlists
+- Settings to hide any of those library tabs (at least one stays visible) and to reorder them with Move Up / Move Down
 - Smart playlists: Favorites, Recently Added, Most Played, Recently Played, Never Played
 - Local M3U / M3U8 import and export through the Storage Access Framework
 - Instant search across songs, albums, artists, folders, and genres
@@ -34,7 +35,7 @@ The app targets **Android 9 (API 28) and above**. It never requests the `INTERNE
 - Synced karaoke view with auto-scroll, tap-to-seek, timing offset, and an in-app editor
 - Single-track and batch tag editor, including cover art via the Photo Picker
 - Scoped-storage writes: direct write on Android 9, `RecoverableSecurityException` on Android 10, `MediaStore.createWriteRequest` on Android 11+
-- Local backup and restore of queues, playlists, favorites, play history, EQ presets, and preferences
+- Local backup and restore of queues, playlists, favorites, play history, EQ presets, preferences, and library tab order/visibility
 
 ### Interface
 - Material 3, edge-to-edge layout, light / dark / AMOLED themes
@@ -44,6 +45,7 @@ The app targets **Android 9 (API 28) and above**. It never requests the `INTERNE
 - Multi-select batch actions
 - Home screen playback widget
 - Responsive layout for compact 3" and 4" screens, with spacious sizing on standard phones
+- Compact library tabs and a shorter bottom navigation bar so more of the library stays on screen
 
 ## Architecture
 

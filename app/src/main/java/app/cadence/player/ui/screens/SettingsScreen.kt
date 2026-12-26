@@ -10,15 +10,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -34,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.HeadsetAction
+import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.ThemeMode
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
@@ -82,6 +90,7 @@ fun SettingsScreen(
             }
         }
         Text("Library", style = MaterialTheme.typography.titleLarge)
+        LibraryTabsSettings(state, viewModel)
         Text("Minimum duration ${(state.settings.minDurationMs / 1000)}s")
         Slider(
             value = state.settings.minDurationMs.toFloat(),
@@ -140,6 +149,117 @@ fun SettingsScreen(
         }
         Text("Cadence is fully offline. No internet permission is requested.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
         Spacer(Modifier.padding(bottom = 96.dp))
+    }
+}
+
+@Composable
+private fun LibraryTabsSettings(
+    state: LibraryUiState,
+    viewModel: MainViewModel,
+) {
+    val layout = LocalCadenceLayout.current
+    val tabs = state.settings.libraryTabs.normalized()
+    val visibleCount = tabs.visibleTabs().size
+    Column(verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 4.dp else 6.dp)) {
+        Text("Library Tabs", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Show, hide, and reorder Songs, Folders, Albums, Artists, Album artists, Genres, and Playlists. At least one tab stays visible.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+        tabs.order.forEachIndexed { index, tab ->
+            LibraryTabSettingsRow(
+                tab = tab,
+                visible = tab !in tabs.hidden,
+                canHide = tabs.canHide(tab),
+                canMoveUp = index > 0,
+                canMoveDown = index < tabs.order.lastIndex,
+                compact = layout.isCompact,
+                minHeight = layout.settingsTabRowMinHeight,
+                onVisible = { viewModel.setLibraryTabVisible(tab, it) },
+                onMoveUp = { viewModel.moveLibraryTab(tab, -1) },
+                onMoveDown = { viewModel.moveLibraryTab(tab, 1) },
+            )
+        }
+        if (visibleCount == 1) {
+            Text(
+                "Keep at least one library tab visible.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+            )
+        }
+        TextButton(onClick = viewModel::resetLibraryTabs) { Text("Reset to default") }
+    }
+}
+
+@Composable
+private fun LibraryTabSettingsRow(
+    tab: LibraryTab,
+    visible: Boolean,
+    canHide: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    compact: Boolean,
+    minHeight: Float,
+    onVisible: (Boolean) -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeight.dp)
+            .defaultMinSize(minHeight = minHeight.dp)
+            .padding(vertical = if (compact) 2.dp else 4.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
+                Text(
+                    tab.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!visible) {
+                    Text(
+                        "Hidden",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    )
+                }
+            }
+            Switch(
+                checked = visible,
+                onCheckedChange = { checked ->
+                    if (checked || canHide) onVisible(checked)
+                },
+                enabled = !visible || canHide,
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                onClick = onMoveUp,
+                enabled = canMoveUp,
+                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+            ) {
+                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("Move Up", maxLines = 1)
+            }
+            TextButton(
+                onClick = onMoveDown,
+                enabled = canMoveDown,
+                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+            ) {
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("Move Down", maxLines = 1)
+            }
+        }
     }
 }
 
