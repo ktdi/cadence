@@ -2,6 +2,8 @@ package app.cadence.player.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,8 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
+import app.cadence.player.ui.layout.LocalCadenceLayout
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EqualizerScreen(
     state: LibraryUiState,
@@ -48,23 +51,25 @@ fun EqualizerScreen(
     var virt by remember { mutableIntStateOf(state.settings.virtualizer) }
     var reverb by remember { mutableIntStateOf(state.settings.reverb) }
     var presetName by remember { mutableStateOf("") }
+    val layout = LocalCadenceLayout.current
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Equalizer") },
+                expandedHeight = layout.topBarHeight.dp,
+                title = { Text("Equalizer", maxLines = 1) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) } },
             )
         },
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize().padding(padding).padding(layout.screenPadding.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Enable effects", style = MaterialTheme.typography.titleMedium)
                 Switch(state.settings.eqEnabled, { viewModel.updateSettings { s -> s.copy(eqEnabled = it) } })
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("Flat", "Bass", "Vocal", "Rock").forEachIndexed { index, name ->
                     FilterChip(
                         selected = state.settings.eqPresetName == name,

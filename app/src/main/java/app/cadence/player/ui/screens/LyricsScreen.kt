@@ -32,12 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.player.domain.LrcParser
 import app.cadence.player.domain.LrcSynchronizer
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
+import app.cadence.player.ui.layout.LocalCadenceLayout
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,19 +54,21 @@ fun LyricsScreen(
     val listState = rememberLazyListState()
     var editing by remember { mutableStateOf(false) }
     var draft by remember(doc.raw) { mutableStateOf(doc.raw.ifBlank { LrcParser.serialize(doc) }) }
+    val layout = LocalCadenceLayout.current
     LaunchedEffect(active) {
         if (active >= 0) listState.animateScrollToItem(active.coerceAtLeast(0))
     }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Lyrics") },
+                expandedHeight = layout.topBarHeight.dp,
+                title = { Text("Lyrics", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) } },
                 actions = { IconButton(onClick = { editing = !editing }) { Icon(Icons.Rounded.Edit, "Edit lyrics") } },
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(layout.screenPadding.dp)) {
             if (editing) {
                 OutlinedTextField(draft, { draft = it }, modifier = Modifier.weight(1f).fillMaxWidth(), label = { Text("LRC or plain lyrics") })
                 TextButton(onClick = { viewModel.saveLyrics(draft); editing = false }) { Text("Save sidecar .lrc") }
@@ -83,7 +87,7 @@ fun LyricsScreen(
                             val highlighted = index == active
                             Text(
                                 text = line.text.ifBlank { "♪" },
-                                fontSize = if (highlighted) 22.sp else 16.sp,
+                                fontSize = if (highlighted) layout.lyricsActiveSp.sp else layout.lyricsInactiveSp.sp,
                                 fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Normal,
                                 color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                 modifier = Modifier

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.QueueSnapshot
 import app.cadence.player.domain.Track
+import app.cadence.player.ui.layout.LocalCadenceLayout
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -49,6 +50,7 @@ fun TrackRow(
     onFavorite: () -> Unit,
     onEditTags: () -> Unit,
 ) {
+    val layout = LocalCadenceLayout.current
     var menu by remember { mutableStateOf(false) }
     var sendMenu by remember { mutableStateOf(false) }
     Row(
@@ -56,11 +58,11 @@ fun TrackRow(
             .fillMaxWidth()
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AlbumArt(track, Modifier.size(52.dp), corner = 12.dp)
-        Spacer(Modifier.width(12.dp))
+        AlbumArt(track, Modifier.size(layout.trackArtSize.dp), corner = layout.trackArtCorner.dp)
+        Spacer(Modifier.width(if (layout.isCompact) 8.dp else 12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             Text(
@@ -71,14 +73,24 @@ fun TrackRow(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
             )
         }
-        Text(formatDuration(track.durationMs), style = MaterialTheme.typography.labelSmall)
+        if (!layout.isExtraCompact) {
+            Text(formatDuration(track.durationMs), style = MaterialTheme.typography.labelSmall)
+        }
         if (favorite) {
-            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp).size(16.dp))
+            Icon(
+                Icons.Rounded.Favorite,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 4.dp).size(16.dp),
+            )
         }
         if (selectionMode) {
             if (selected) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         } else {
-            IconButton(onClick = { menu = true }) {
+            IconButton(
+                onClick = { menu = true },
+                modifier = Modifier.size(layout.actionIconSize.dp),
+            ) {
                 Icon(Icons.Rounded.MoreVert, contentDescription = "Track actions")
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

@@ -44,10 +44,31 @@ fun AlbumArt(
     corner: Dp = 16.dp,
     onColors: ((ArtColors) -> Unit)? = null,
 ) {
+    AlbumArt(
+        albumId = track?.albumId ?: 0L,
+        trackUri = track?.uri,
+        contentDescription = track?.album,
+        modifier = modifier,
+        corner = corner,
+        onColors = onColors,
+        reloadKey = track?.id,
+    )
+}
+
+@Composable
+fun AlbumArt(
+    albumId: Long,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    corner: Dp = 16.dp,
+    trackUri: String? = null,
+    onColors: ((ArtColors) -> Unit)? = null,
+    reloadKey: Any? = albumId,
+) {
     val context = LocalContext.current
-    var bitmap by remember(track?.id, track?.albumId) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(track?.id, track?.albumId, track?.uri) {
-        val loaded = withContext(Dispatchers.IO) { loadArt(context, track) }
+    var bitmap by remember(reloadKey, albumId, trackUri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(reloadKey, albumId, trackUri) {
+        val loaded = withContext(Dispatchers.IO) { loadArt(context, albumId, trackUri) }
         bitmap = loaded
         if (loaded != null && onColors != null) {
             val colors = withContext(Dispatchers.Default) { paletteColors(loaded) }
@@ -64,7 +85,7 @@ fun AlbumArt(
         if (bmp != null) {
             Image(
                 bitmap = bmp.asImageBitmap(),
-                contentDescription = track?.album,
+                contentDescription = contentDescription,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
@@ -87,15 +108,17 @@ private fun paletteColors(bitmap: Bitmap): ArtColors {
     )
 }
 
-private fun loadArt(context: android.content.Context, track: Track?): Bitmap? {
-    if (track == null) return null
-    val albumUri = Uri.parse("content://media/external/audio/albumart/${track.albumId}")
-    runCatching {
-        context.contentResolver.openInputStream(albumUri)?.use { decodeSampled(it.readBytes()) }
-    }.getOrNull()?.let { return it }
+private fun loadArt(context: android.content.Context, albumId: Long, trackUri: String?): Bitmap? {
+    if (albumId > 0L) {
+        val albumUri = Uri.parse("content://media/external/audio/albumart/$albumId")
+        runCatching {
+            context.contentResolver.openInputStream(albumUri)?.use { decodeSampled(it.readBytes()) }
+        }.getOrNull()?.let { return it }
+    }
+    if (trackUri.isNullOrBlank()) return null
     return runCatching {
         val retriever = android.media.MediaMetadataRetriever()
-        retriever.setDataSource(context, Uri.parse(track.uri))
+        retriever.setDataSource(context, Uri.parse(trackUri))
         val bytes = retriever.embeddedPicture
         retriever.release()
         bytes?.let { decodeSampled(it) }

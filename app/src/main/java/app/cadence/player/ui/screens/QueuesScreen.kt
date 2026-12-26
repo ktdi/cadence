@@ -3,6 +3,8 @@ package app.cadence.player.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,13 +33,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
 import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.formatDuration
+import app.cadence.player.ui.layout.LocalCadenceLayout
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun QueuesScreen(
     state: LibraryUiState,
@@ -47,10 +51,12 @@ fun QueuesScreen(
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var renamingId by remember { mutableStateOf<Long?>(null) }
+    val layout = LocalCadenceLayout.current
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Queues") },
+                expandedHeight = layout.topBarHeight.dp,
+                title = { Text("Queues", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) } },
                 actions = { IconButton(onClick = { creating = true }) { Icon(Icons.Rounded.Add, "New queue") } },
             )
@@ -63,11 +69,22 @@ fun QueuesScreen(
                     Modifier
                         .fillMaxWidth()
                         .clickable { viewModel.switchQueue(queue.id) }
-                        .padding(16.dp),
+                        .padding(layout.screenPadding.dp),
                 ) {
-                    Text(queue.name, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                    Text("${queue.trackIds.size} tracks · ${if (queue.shuffleEnabled) "Shuffle" else "In order"} · ${queue.repeatMode.name.lowercase()}", style = MaterialTheme.typography.bodySmall)
-                    Row {
+                    Text(
+                        queue.name,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${queue.trackIds.size} tracks · ${if (queue.shuffleEnabled) "Shuffle" else "In order"} · ${queue.repeatMode.name.lowercase()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                         TextButton(onClick = { renamingId = queue.id; name = queue.name }) { Text("Rename") }
                         TextButton(onClick = { viewModel.duplicateQueue(queue.id) }) { Text("Duplicate") }
                         TextButton(onClick = { viewModel.clearQueue(queue.id) }) { Text("Clear") }
@@ -77,17 +94,35 @@ fun QueuesScreen(
                 }
             }
             val activeTracks = viewModel.tracksByIds(state.activeQueue?.trackIds.orEmpty())
-            item { Text("Now in ${state.activeQueue?.name ?: "queue"}", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium) }
+            item {
+                Text(
+                    "Now in ${state.activeQueue?.name ?: "queue"}",
+                    modifier = Modifier.padding(layout.screenPadding.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             itemsIndexed(activeTracks) { index, track ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { viewModel.playTracks(activeTracks, index) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().clickable { viewModel.playTracks(activeTracks, index) }.padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
                 ) {
-                    AlbumArt(track, Modifier.size(48.dp), corner = 10.dp)
+                    AlbumArt(track, Modifier.size(layout.trackArtSize.dp), corner = layout.trackArtCorner.dp)
                     Column(Modifier.weight(1f)) {
-                        Text(track.title, fontWeight = if (index == state.activeQueue?.currentIndex) FontWeight.Bold else FontWeight.Normal)
-                        Text("${track.artist} · ${formatDuration(track.durationMs)}", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            track.title,
+                            fontWeight = if (index == state.activeQueue?.currentIndex) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${track.artist} · ${formatDuration(track.durationMs)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     TextButton(onClick = { if (index > 0) viewModel.moveQueueTrack(index, index - 1) }) { Text("Up") }
                     TextButton(onClick = { viewModel.removeQueueTrack(index) }) { Text("Remove") }
@@ -99,7 +134,7 @@ fun QueuesScreen(
         AlertDialog(
             onDismissRequest = { creating = false; renamingId = null },
             title = { Text(if (creating) "New queue" else "Rename queue") },
-            text = { OutlinedTextField(name, { name = it }, label = { Text("Name") }) },
+            text = { OutlinedTextField(name, { name = it }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) },
             confirmButton = {
                 TextButton(onClick = {
                     if (creating) viewModel.createQueue(name.ifBlank { "Queue" })

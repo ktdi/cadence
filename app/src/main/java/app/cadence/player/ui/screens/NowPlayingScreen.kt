@@ -5,14 +5,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -64,7 +70,10 @@ import app.cadence.player.ui.MainViewModel
 import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.ArtColors
 import app.cadence.player.ui.components.formatDuration
+import app.cadence.player.ui.layout.CadenceLayout
+import app.cadence.player.ui.layout.LocalCadenceLayout
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NowPlayingScreen(
     state: LibraryUiState,
@@ -83,114 +92,211 @@ fun NowPlayingScreen(
     val now = state.nowPlaying
     val positionMs by viewModel.positionMs.collectAsStateWithLifecycle()
     val favorite = track?.id in state.favorites
+    val layout = LocalCadenceLayout.current
     Box(
         Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(colors.dominant, colors.muted, MaterialTheme.colorScheme.background))),
     ) {
-        Column(
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Close", tint = Color.White) }
-                Text("Now playing", color = Color.White, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = onOpenQueue) { Icon(Icons.Rounded.QueueMusic, contentDescription = "Queues", tint = Color.White) }
-            }
-            Spacer(Modifier.height(12.dp))
-            AlbumArt(
-                track = track,
-                modifier = Modifier
-                    .size(300.dp)
-                    .pointerInput(track?.id) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                if (drag > 80) viewModel.previous()
-                                if (drag < -80) viewModel.next()
-                                drag = 0f
-                            },
-                            onHorizontalDrag = { _, amount -> drag += amount },
-                        )
-                    },
-                corner = 28.dp,
-                onColors = { colors = it },
-            )
-            Spacer(Modifier.height(24.dp))
-            Text(now.title.ifBlank { "Nothing playing" }, color = Color.White, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-            Text(now.artist, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.titleMedium)
-            Text(now.album, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(16.dp))
-            val duration = now.durationMs.coerceAtLeast(1L).toFloat()
-            Slider(
-                value = positionMs.toFloat().coerceIn(0f, duration),
-                onValueChange = { viewModel.seekTo(it.toLong()) },
-                valueRange = 0f..duration,
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatDuration(positionMs), color = Color.White.copy(alpha = 0.8f))
-                Text(formatDuration(now.durationMs), color = Color.White.copy(alpha = 0.8f))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                IconButton(onClick = viewModel::toggleShuffle) {
-                    Icon(Icons.Rounded.Shuffle, null, tint = if (state.activeQueue?.shuffleEnabled == true) colors.vibrant else Color.White)
-                }
-                IconButton(onClick = viewModel::previous) { Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(36.dp)) }
-                FilledIconButton(onClick = viewModel::playPause, modifier = Modifier.size(72.dp), shape = CircleShape) {
-                    Icon(if (now.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, modifier = Modifier.size(36.dp))
-                }
-                IconButton(onClick = viewModel::next) { Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(36.dp)) }
-                IconButton(onClick = viewModel::cycleRepeat) {
-                    val repeat = state.activeQueue?.repeatMode ?: RepeatMode.OFF
-                    Icon(
-                        if (repeat == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        null,
-                        tint = if (repeat == RepeatMode.OFF) Color.White else colors.vibrant,
+            val metrics = CadenceLayout.metrics(maxWidth.value, maxHeight.value)
+            val artSize = metrics.nowPlayingArtSizeDp(maxWidth.value, maxHeight.value).dp
+            val artModifier = Modifier
+                .size(artSize)
+                .pointerInput(track?.id) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (drag > 80) viewModel.previous()
+                            if (drag < -80) viewModel.next()
+                            drag = 0f
+                        },
+                        onHorizontalDrag = { _, amount -> drag += amount },
                     )
                 }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                IconButton(onClick = { track?.let { viewModel.toggleFavorite(it.id) } }) {
-                    Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = Color.White)
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        horizontal = metrics.nowPlayingHorizontalPadding.dp,
+                        vertical = metrics.nowPlayingVerticalPadding.dp,
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.size(metrics.actionIconSize.dp),
+                    ) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Close", tint = Color.White) }
+                    Text(
+                        "Now playing",
+                        color = Color.White,
+                        modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    IconButton(
+                        onClick = onOpenQueue,
+                        modifier = Modifier.size(metrics.actionIconSize.dp),
+                    ) { Icon(Icons.Rounded.QueueMusic, contentDescription = "Queues", tint = Color.White) }
                 }
-                IconButton(onClick = onOpenLyrics) { Icon(Icons.Rounded.Lyrics, "Lyrics", tint = Color.White) }
-                IconButton(onClick = onOpenEq) { Icon(Icons.Rounded.Equalizer, "Equalizer", tint = Color.White) }
-                IconButton(onClick = { showSleep = !showSleep }) { Icon(Icons.Rounded.Bedtime, "Sleep", tint = Color.White) }
-                IconButton(onClick = { showSpeed = !showSpeed }) { Icon(Icons.Rounded.Speed, "Speed", tint = Color.White) }
-                IconButton(onClick = onOpenTags) { Icon(Icons.Rounded.Tune, "Tags", tint = Color.White) }
-            }
-            AnimatedVisibility(showSpeed) {
-                Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Text("Speed ${"%.2f".format(state.settings.playbackSpeed)}x", color = Color.White)
-                    Slider(value = state.settings.playbackSpeed, onValueChange = { viewModel.applySpeed(it, state.settings.playbackPitch) }, valueRange = 0.5f..2f)
-                    Text("Pitch ${"%.2f".format(state.settings.playbackPitch)}x", color = Color.White)
-                    Slider(value = state.settings.playbackPitch, onValueChange = { viewModel.applySpeed(state.settings.playbackSpeed, it) }, valueRange = 0.5f..2f)
-                }
-            }
-            AnimatedVisibility(showSleep) {
-                Column {
-                    Row {
-                        listOf(5, 15, 30, 45, 60).forEach { min ->
-                            TextButton(onClick = { viewModel.sleepMinutes(min) }) { Text("${min}m", color = Color.White) }
+                Spacer(Modifier.height(if (metrics.isCompact) 6.dp else 12.dp))
+                if (metrics.useHorizontalNowPlaying) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AlbumArt(
+                            track = track,
+                            modifier = artModifier,
+                            corner = metrics.nowPlayingArtCorner.dp,
+                            onColors = { colors = it },
+                        )
+                        Column(Modifier.weight(1f)) {
+                            TrackMeta(now.title, now.artist, now.album, compact = true, centered = false)
                         }
                     }
-                    Row {
-                        TextButton(onClick = { viewModel.sleepTracks(1) }) { Text("After 1 track", color = Color.White) }
-                        TextButton(onClick = viewModel::sleepEndOfTrack) { Text("End of track", color = Color.White) }
-                        TextButton(onClick = viewModel::cancelSleep) { Text("Cancel", color = Color.White) }
+                } else {
+                    AlbumArt(
+                        track = track,
+                        modifier = artModifier,
+                        corner = metrics.nowPlayingArtCorner.dp,
+                        onColors = { colors = it },
+                    )
+                    Spacer(Modifier.height(if (metrics.isCompact) 10.dp else 24.dp))
+                    TrackMeta(now.title, now.artist, now.album, compact = metrics.isCompact, centered = true)
+                }
+                Spacer(Modifier.height(if (metrics.isCompact) 8.dp else 16.dp))
+                val duration = now.durationMs.coerceAtLeast(1L).toFloat()
+                Slider(
+                    value = positionMs.toFloat().coerceIn(0f, duration),
+                    onValueChange = { viewModel.seekTo(it.toLong()) },
+                    valueRange = 0f..duration,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatDuration(positionMs), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
+                    Text(formatDuration(now.durationMs), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(metrics.transportSpacing.dp),
+                ) {
+                    IconButton(onClick = viewModel::toggleShuffle, modifier = Modifier.size(metrics.actionIconSize.dp)) {
+                        Icon(Icons.Rounded.Shuffle, null, tint = if (state.activeQueue?.shuffleEnabled == true) colors.vibrant else Color.White)
+                    }
+                    IconButton(onClick = viewModel::previous, modifier = Modifier.size(metrics.actionIconSize.dp)) {
+                        Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(metrics.skipIconSize.dp))
+                    }
+                    FilledIconButton(onClick = viewModel::playPause, modifier = Modifier.size(metrics.playButtonSize.dp), shape = CircleShape) {
+                        Icon(if (now.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, modifier = Modifier.size(metrics.playIconSize.dp))
+                    }
+                    IconButton(onClick = viewModel::next, modifier = Modifier.size(metrics.actionIconSize.dp)) {
+                        Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(metrics.skipIconSize.dp))
+                    }
+                    IconButton(onClick = viewModel::cycleRepeat, modifier = Modifier.size(metrics.actionIconSize.dp)) {
+                        val repeat = state.activeQueue?.repeatMode ?: RepeatMode.OFF
+                        Icon(
+                            if (repeat == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                            null,
+                            tint = if (repeat == RepeatMode.OFF) Color.White else colors.vibrant,
+                        )
                     }
                 }
-            }
-            Row {
-                TextButton(onClick = viewModel::setAbA) { Text("A ${state.abRepeat.pointAMs?.let { formatDuration(it) } ?: "—"}", color = Color.White) }
-                TextButton(onClick = viewModel::setAbB) { Text("B ${state.abRepeat.pointBMs?.let { formatDuration(it) } ?: "—"}", color = Color.White) }
-                TextButton(onClick = viewModel::clearAb) { Text("Clear A-B", color = Color.White) }
-            }
-            if (now.repeatMode == Player.REPEAT_MODE_ONE) {
-                Text("Repeating this track", color = Color.White.copy(alpha = 0.7f))
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    IconButton(onClick = { track?.let { viewModel.toggleFavorite(it.id) } }, modifier = Modifier.size(metrics.actionIconSize.dp)) {
+                        Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite", tint = Color.White)
+                    }
+                    IconButton(onClick = onOpenLyrics, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(Icons.Rounded.Lyrics, "Lyrics", tint = Color.White) }
+                    IconButton(onClick = onOpenEq, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(Icons.Rounded.Equalizer, "Equalizer", tint = Color.White) }
+                    IconButton(onClick = { showSleep = !showSleep }, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(Icons.Rounded.Bedtime, "Sleep", tint = Color.White) }
+                    IconButton(onClick = { showSpeed = !showSpeed }, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(Icons.Rounded.Speed, "Speed", tint = Color.White) }
+                    IconButton(onClick = onOpenTags, modifier = Modifier.size(metrics.actionIconSize.dp)) { Icon(Icons.Rounded.Tune, "Tags", tint = Color.White) }
+                }
+                AnimatedVisibility(showSpeed) {
+                    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Text("Speed ${"%.2f".format(state.settings.playbackSpeed)}x", color = Color.White)
+                        Slider(value = state.settings.playbackSpeed, onValueChange = { viewModel.applySpeed(it, state.settings.playbackPitch) }, valueRange = 0.5f..2f)
+                        Text("Pitch ${"%.2f".format(state.settings.playbackPitch)}x", color = Color.White)
+                        Slider(value = state.settings.playbackPitch, onValueChange = { viewModel.applySpeed(state.settings.playbackSpeed, it) }, valueRange = 0.5f..2f)
+                    }
+                }
+                AnimatedVisibility(showSleep) {
+                    Column(Modifier.fillMaxWidth()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(5, 15, 30, 45, 60).forEach { min ->
+                                TextButton(onClick = { viewModel.sleepMinutes(min) }) { Text("${min}m", color = Color.White) }
+                            }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { viewModel.sleepTracks(1) }) { Text("After 1 track", color = Color.White) }
+                            TextButton(onClick = viewModel::sleepEndOfTrack) { Text("End of track", color = Color.White) }
+                            TextButton(onClick = viewModel::cancelSleep) { Text("Cancel", color = Color.White) }
+                        }
+                    }
+                }
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    TextButton(onClick = viewModel::setAbA) { Text("A ${state.abRepeat.pointAMs?.let { formatDuration(it) } ?: "—"}", color = Color.White) }
+                    TextButton(onClick = viewModel::setAbB) { Text("B ${state.abRepeat.pointBMs?.let { formatDuration(it) } ?: "—"}", color = Color.White) }
+                    TextButton(onClick = viewModel::clearAb) { Text("Clear A-B", color = Color.White) }
+                }
+                if (now.repeatMode == Player.REPEAT_MODE_ONE) {
+                    Text("Repeating this track", color = Color.White.copy(alpha = 0.7f))
+                }
+                Spacer(Modifier.height(if (layout.isCompact) 8.dp else 12.dp))
             }
         }
     }
+}
+
+@Composable
+private fun TrackMeta(
+    title: String,
+    artist: String,
+    album: String,
+    compact: Boolean,
+    centered: Boolean,
+) {
+    val align = if (centered) TextAlign.Center else TextAlign.Start
+    val modifier = Modifier.fillMaxWidth()
+    Text(
+        title.ifBlank { "Nothing playing" },
+        color = Color.White,
+        style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+        maxLines = if (compact) 1 else 2,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = align,
+        modifier = modifier,
+    )
+    Text(
+        artist,
+        color = Color.White.copy(alpha = 0.8f),
+        style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = align,
+        modifier = modifier,
+    )
+    Text(
+        album,
+        color = Color.White.copy(alpha = 0.6f),
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = align,
+        modifier = modifier,
+    )
 }

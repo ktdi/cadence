@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.TrackRow
+import app.cadence.player.ui.layout.LocalCadenceLayout
+import app.cadence.player.ui.layout.ProvideCadenceLayout
 import app.cadence.player.ui.screens.EqualizerScreen
 import app.cadence.player.ui.screens.LibraryScreen
 import app.cadence.player.ui.screens.LyricsScreen
@@ -74,10 +79,25 @@ fun CadenceRoot(
     hasPermission: Boolean,
     onRequestPermission: () -> Unit,
 ) {
+    ProvideCadenceLayout {
+        CadenceRootContent(state, viewModel, hasPermission, onRequestPermission)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CadenceRootContent(
+    state: LibraryUiState,
+    viewModel: MainViewModel,
+    hasPermission: Boolean,
+    onRequestPermission: () -> Unit,
+) {
     var tab by remember { mutableIntStateOf(0) }
     var overlay by remember { mutableStateOf(Overlay.NONE) }
     var tagTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var overflow by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    val layout = LocalCadenceLayout.current
     val exportM3u = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
         uri?.let { viewModel.exportM3u(it, viewModel.tracksByIds(state.activeQueue?.trackIds.orEmpty())) }
     }
@@ -93,9 +113,40 @@ fun CadenceRoot(
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TopAppBar(
-                    title = { Text("Cadence") },
+                    expandedHeight = layout.topBarHeight.dp,
+                    title = {
+                        Text(
+                            "Cadence",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = if (layout.isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                        )
+                    },
                     actions = {
-                        if (state.selectionMode) {
+                        if (state.selectionMode && layout.compactSelectionActions) {
+                            IconButton(onClick = { overflow = true }) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "Selection actions")
+                            }
+                            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                                DropdownMenuItem(text = { Text("Play next") }, onClick = {
+                                    overflow = false
+                                    viewModel.playNext(viewModel.selectedTracks())
+                                })
+                                DropdownMenuItem(text = { Text("Add to queue") }, onClick = {
+                                    overflow = false
+                                    viewModel.addToQueue(viewModel.selectedTracks())
+                                })
+                                DropdownMenuItem(text = { Text("Edit tags") }, onClick = {
+                                    overflow = false
+                                    tagTracks = viewModel.selectedTracks()
+                                    overlay = Overlay.TAGS
+                                })
+                                DropdownMenuItem(text = { Text("Done") }, onClick = {
+                                    overflow = false
+                                    viewModel.clearSelection()
+                                })
+                            }
+                        } else if (state.selectionMode) {
                             TextButton(onClick = { viewModel.playNext(viewModel.selectedTracks()) }) { Text("Next") }
                             TextButton(onClick = { viewModel.addToQueue(viewModel.selectedTracks()) }) { Text("Queue") }
                             TextButton(onClick = {
@@ -103,6 +154,16 @@ fun CadenceRoot(
                                 overlay = Overlay.TAGS
                             }) { Text("Tags") }
                             TextButton(onClick = viewModel::clearSelection) { Text("Done") }
+                        } else if (layout.isCompact) {
+                            IconButton(onClick = { overflow = true }) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "More")
+                            }
+                            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                                DropdownMenuItem(text = { Text("Export queue") }, onClick = {
+                                    overflow = false
+                                    exportM3u.launch("cadence-queue.m3u8")
+                                })
+                            }
                         } else {
                             TextButton(onClick = { exportM3u.launch("cadence-queue.m3u8") }) { Text("Export") }
                         }
@@ -115,17 +176,20 @@ fun CadenceRoot(
                         MiniPlayer(state, viewModel, onExpand = { overlay = Overlay.NOW_PLAYING })
                     }
                     NavigationBar {
-                        NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Rounded.LibraryMusic, null) }, label = { Text("Library") })
-                        NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Rounded.Search, null) }, label = { Text("Search") })
-                        NavigationBarItem(tab == 2, { tab = 2; overlay = Overlay.QUEUES }, { Icon(Icons.Rounded.QueueMusic, null) }, label = { Text("Queues") })
-                        NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Rounded.Settings, null) }, label = { Text("Settings") })
+                        NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Rounded.LibraryMusic, null) }, label = { Text("Library", maxLines = 1) })
+                        NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Rounded.Search, null) }, label = { Text("Search", maxLines = 1) })
+                        NavigationBarItem(tab == 2, { tab = 2; overlay = Overlay.QUEUES }, { Icon(Icons.Rounded.QueueMusic, null) }, label = { Text("Queues", maxLines = 1) })
+                        NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Rounded.Settings, null) }, label = { Text("Settings", maxLines = 1) })
                     }
                 }
             },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 if (!hasPermission) {
-                    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        Modifier.padding(layout.screenPadding.dp + 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Text("Cadence needs access to the music on this device. Everything stays offline.")
                         Button(onClick = onRequestPermission, modifier = Modifier.padding(top = 16.dp)) { Text("Grant access") }
                     }
@@ -175,6 +239,7 @@ fun CadenceRoot(
 
 @Composable
 private fun MiniPlayer(state: LibraryUiState, viewModel: MainViewModel, onExpand: () -> Unit) {
+    val layout = LocalCadenceLayout.current
     var dx by remember { mutableFloatStateOf(0f) }
     var dy by remember { mutableFloatStateOf(0f) }
     Surface(tonalElevation = 6.dp, shadowElevation = 8.dp) {
@@ -200,20 +265,25 @@ private fun MiniPlayer(state: LibraryUiState, viewModel: MainViewModel, onExpand
                         onVerticalDrag = { _, amount -> dy += amount },
                     )
                 }
-                .padding(10.dp),
+                .clickable(onClick = onExpand)
+                .padding(layout.miniPlayerPadding.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AlbumArt(viewModel.currentTrack(), Modifier.size(48.dp), corner = 12.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f).padding(end = 8.dp).clickable(onClick = onExpand)) {
+            AlbumArt(viewModel.currentTrack(), Modifier.size(layout.miniPlayerArt.dp), corner = layout.trackArtCorner.dp)
+            Spacer(Modifier.width(if (layout.isCompact) 8.dp else 10.dp))
+            Column(Modifier.weight(1f).padding(end = 4.dp)) {
                 Text(state.nowPlaying.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                 Text(state.nowPlaying.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
-            IconButton(onClick = viewModel::playPause) {
+            IconButton(onClick = viewModel::playPause, modifier = Modifier.size(layout.miniPlayerButton.dp)) {
                 Icon(if (state.nowPlaying.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play")
             }
-            IconButton(onClick = viewModel::next) { Icon(Icons.Rounded.SkipNext, "Next") }
-            TextButton(onClick = onExpand) { Text("Open") }
+            IconButton(onClick = viewModel::next, modifier = Modifier.size(layout.miniPlayerButton.dp)) {
+                Icon(Icons.Rounded.SkipNext, "Next")
+            }
+            if (layout.showMiniPlayerOpenLabel) {
+                TextButton(onClick = onExpand) { Text("Open") }
+            }
         }
     }
 }
@@ -224,12 +294,13 @@ private fun SearchPane(
     viewModel: MainViewModel,
     onEditTags: (List<Track>) -> Unit,
 ) {
+    val layout = LocalCadenceLayout.current
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             value = state.searchQuery,
             onValueChange = viewModel::setSearch,
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            label = { Text("Search songs, albums, artists, folders, genres") },
+            modifier = Modifier.fillMaxWidth().padding(layout.screenPadding.dp),
+            label = { Text(layout.searchLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
         )
         val songs = state.searchResults.songs
