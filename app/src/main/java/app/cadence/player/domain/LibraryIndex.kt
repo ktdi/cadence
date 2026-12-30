@@ -34,6 +34,9 @@ data class LibraryIndex(
             .sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { it.title.lowercase() }))
     }
 
+    fun tracksForFolderPlayback(path: String, includeSubfolders: Boolean): List<Track> =
+        if (includeSubfolders) tracksInFolder(path) else tracksDirectlyInFolder(path)
+
     fun tracksInAlbum(albumId: Long): List<Track> =
         tracks.filter { it.albumId == albumId }.sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { it.title.lowercase() }))
 

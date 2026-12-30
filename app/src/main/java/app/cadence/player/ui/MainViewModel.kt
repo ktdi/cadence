@@ -350,6 +350,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playlists() = container.library.playlists.value
     fun tracksInFolder(path: String) = libraryIndex.value.tracksInFolder(path)
     fun tracksDirectlyInFolder(path: String) = libraryIndex.value.tracksDirectlyInFolder(path)
+    fun tracksForFolderPlayback(path: String, includeSubfolders: Boolean) =
+        libraryIndex.value.tracksForFolderPlayback(path, includeSubfolders)
     fun tracksInAlbum(albumId: Long) = libraryIndex.value.tracksInAlbum(albumId)
     fun tracksByArtist(name: String) = libraryIndex.value.tracksByArtist(name)
     fun tracksByAlbumArtist(name: String) = libraryIndex.value.tracksByAlbumArtist(name)

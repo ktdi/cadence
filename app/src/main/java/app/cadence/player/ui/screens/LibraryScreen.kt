@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -20,6 +21,10 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
@@ -303,22 +308,14 @@ private fun FolderPane(
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
             items(state.folders, key = { it.path.ifBlank { it.name } }) { folder ->
-                val tracks = viewModel.tracksDirectlyInFolder(folder.path)
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenTracks(folder.name, tracks) }
-                        .padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp + 4.dp),
-                ) {
-                    Text(folder.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${folder.trackCount} tracks · ${folder.path.ifBlank { "Music" }}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                val tracks = viewModel.tracksForFolderPlayback(folder.path, includeSubfolders = false)
+                FolderRow(
+                    name = folder.name,
+                    subtitle = "${folder.trackCount} tracks · ${folder.path.ifBlank { "Music" }}",
+                    playEnabled = tracks.isNotEmpty(),
+                    onOpen = { onOpenTracks(folder.name, tracks) },
+                    onPlay = { viewModel.playTracks(tracks) },
+                )
             }
         }
         return
@@ -364,15 +361,14 @@ private fun FolderPane(
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
             items(node.children, key = { it.path }) { child ->
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onPath(child.path) }
-                        .padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp + 6.dp),
-                ) {
-                    Text(child.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${child.trackCount} tracks", style = MaterialTheme.typography.bodySmall)
-                }
+                val tracks = viewModel.tracksForFolderPlayback(child.path, includeSubfolders = true)
+                FolderRow(
+                    name = child.name,
+                    subtitle = "${child.trackCount} tracks",
+                    playEnabled = tracks.isNotEmpty(),
+                    onOpen = { onPath(child.path) },
+                    onPlay = { viewModel.playTracks(tracks) },
+                )
             }
             itemsIndexed(directTracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
                 TrackRow(
@@ -392,6 +388,50 @@ private fun FolderPane(
                     onEditTags = { onEditTags(listOf(track)) },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun FolderRow(
+    name: String,
+    subtitle: String,
+    playEnabled: Boolean,
+    onOpen: () -> Unit,
+    onPlay: () -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(
+                start = layout.listHorizontalPadding.dp,
+                end = if (layout.isCompact) 2.dp else 4.dp,
+                top = layout.listVerticalPadding.dp,
+                bottom = layout.listVerticalPadding.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+            Text(name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(
+            onClick = onPlay,
+            enabled = playEnabled,
+            modifier = Modifier.size(layout.actionIconSize.dp),
+        ) {
+            Icon(
+                Icons.Rounded.PlayArrow,
+                contentDescription = "Play $name",
+            )
         }
     }
 }

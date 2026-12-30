@@ -60,6 +60,15 @@ class LibraryIndexTest {
         assertThat(index.tracksDirectlyInFolder("/storage/emulated/0/Music/Bob/Live").map { it.id }).containsExactly(3L)
     }
 
+    @Test
+    fun folderPlayUsesDirectTracksInFlatModeAndNestedTracksInTreeMode() {
+        val index = LibraryIndex.from(tracks)
+        assertThat(index.tracksForFolderPlayback("Music/Bob", includeSubfolders = false)).isEmpty()
+        assertThat(index.tracksForFolderPlayback("Music/Bob", includeSubfolders = true).map { it.id }).containsExactly(3L)
+        assertThat(index.tracksForFolderPlayback("Music/Ann", includeSubfolders = false).map { it.id }).containsExactly(1L, 2L)
+        assertThat(index.tracksForFolderPlayback("Music/Ann", includeSubfolders = true).map { it.id }).containsExactly(1L, 2L)
+    }
+
     private fun track(
         id: Long,
         title: String,
