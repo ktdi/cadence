@@ -8,6 +8,7 @@ import app.cadence.player.data.db.PlaylistItemEntity
 import app.cadence.player.data.db.TrackEntity
 import app.cadence.player.data.media.MediaStoreScanner
 import app.cadence.player.data.prefs.UserPreferences
+import app.cadence.player.domain.FolderPaths
 import app.cadence.player.domain.LibraryFilters
 import app.cadence.player.domain.LibraryOrganizer
 import app.cadence.player.domain.LibraryScanDiff
@@ -171,7 +172,8 @@ class LibraryRepository(
     }
 
     private fun publishFiltered(tracks: List<Track>, filters: LibraryFilters) {
-        val filtered = LibraryOrganizer.applyFilters(tracks, filters)
+        val canonical = tracks.map(FolderPaths::canonicalize)
+        val filtered = LibraryOrganizer.applyFilters(canonical, filters)
         trackMap = filtered.associateBy { it.id }
         _tracks.value = filtered
     }

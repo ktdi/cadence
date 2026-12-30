@@ -1,5 +1,6 @@
 package app.cadence.player.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +39,7 @@ import app.cadence.player.domain.AlbumGroup
 import app.cadence.player.domain.ArtistGroup
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.FolderNode
+import app.cadence.player.domain.FolderPaths
 import app.cadence.player.domain.GenreGroup
 import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.SmartPlaylistKind
@@ -60,24 +63,30 @@ fun LibraryScreen(
     var detailTitle by remember { mutableStateOf<String?>(null) }
     var detailTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var folderPath by remember { mutableStateOf("") }
+    val treeMode = state.settings.folderBrowseMode == FolderBrowseMode.TREE
+    BackHandler(enabled = detailTitle != null || (selectedTab == LibraryTab.FOLDERS && treeMode && folderPath.isNotBlank())) {
+        if (detailTitle != null) {
+            detailTitle = null
+        } else {
+            folderPath = FolderPaths.parent(folderPath)
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         if (detailTitle != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                TextButton(onClick = { detailTitle = null }) { Text("Back") }
-                Text(
-                    detailTitle.orEmpty(),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 12.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                TextButton(onClick = { viewModel.playTracks(detailTracks) }) { Text("Play") }
+            FolderPlaybackBar(
+                title = detailTitle.orEmpty(),
+                tracks = detailTracks,
+                showBack = true,
+                onBack = { detailTitle = null },
+                onPlay = { viewModel.playTracks(detailTracks) },
+                onShuffle = { viewModel.shuffleTracks(detailTracks) },
+            )
+            if (detailTracks.isEmpty()) {
+                EmptyLibraryMessage("No songs in this folder")
+            } else {
+                TrackList(detailTracks, state, viewModel, onEditTags)
             }
-            TrackList(detailTracks, state, viewModel, onEditTags)
             return
         }
         ScrollableTabRow(
@@ -103,10 +112,17 @@ fun LibraryScreen(
         }
         when (selectedTab) {
             LibraryTab.SONGS -> TrackList(state.tracks, state, viewModel, onEditTags)
-            LibraryTab.FOLDERS -> FolderPane(state, viewModel, folderPath, { folderPath = it }) { title, tracks ->
-                detailTitle = title
-                detailTracks = tracks
-            }
+            LibraryTab.FOLDERS -> FolderPane(
+                state = state,
+                viewModel = viewModel,
+                path = folderPath,
+                onPath = { folderPath = it },
+                onEditTags = onEditTags,
+                onOpenTracks = { title, tracks ->
+                    detailTitle = title
+                    detailTracks = tracks
+                },
+            )
             LibraryTab.ALBUMS -> AlbumGrid(state.albums) { album ->
                 detailTitle = album.name
                 detailTracks = viewModel.tracksInAlbum(album.albumId)
@@ -271,59 +287,80 @@ private fun GenreGrid(genres: List<GenreGroup>, onClick: (GenreGroup) -> Unit) {
 }
 
 @Composable
-private fun SimpleList(rows: List<Pair<String, String>>, onClick: (Int) -> Unit) {
-    val layout = LocalCadenceLayout.current
-    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-        itemsIndexed(rows) { index, row ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onClick(index) }
-                    .padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp + 4.dp),
-            ) {
-                Text(row.first, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    row.second,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun FolderPane(
     state: LibraryUiState,
     viewModel: MainViewModel,
     path: String,
     onPath: (String) -> Unit,
+    onEditTags: (List<Track>) -> Unit,
     onOpenTracks: (String, List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
     if (state.settings.folderBrowseMode == FolderBrowseMode.FLAT) {
-        SimpleList(state.folders.map { it.name to "${it.trackCount} tracks · ${it.path}" }) { index ->
-            val folder = state.folders[index]
-            onOpenTracks(folder.name, viewModel.tracksInFolder(folder.path).filter { it.folderPath == folder.path })
+        if (state.folders.isEmpty()) {
+            EmptyLibraryMessage(folderEmptyMessage(state))
+            return
+        }
+        LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+            items(state.folders, key = { it.path.ifBlank { it.name } }) { folder ->
+                val tracks = viewModel.tracksDirectlyInFolder(folder.path)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenTracks(folder.name, tracks) }
+                        .padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp + 4.dp),
+                ) {
+                    Text(folder.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${folder.trackCount} tracks · ${folder.path.ifBlank { "Music" }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
         return
     }
     val tree = state.folderTree
     val node = findNode(tree, path) ?: tree
-    Column {
+    val nestedTracks = viewModel.tracksInFolder(path)
+    val directTracks = viewModel.tracksDirectlyInFolder(path)
+    Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
+                .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = layout.listHorizontalPadding.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Music", modifier = Modifier.clickable { onPath("") }.padding(8.dp), color = MaterialTheme.colorScheme.primary)
-            path.split('/').filter { it.isNotBlank() }.forEachIndexed { index, part ->
-                val crumb = path.split('/').filter { it.isNotBlank() }.take(index + 1).joinToString("/")
-                Text("/ $part", modifier = Modifier.clickable { onPath(crumb) }.padding(8.dp), maxLines = 1)
+            if (path.isNotBlank()) {
+                TextButton(onClick = { onPath(FolderPaths.parent(path)) }) { Text("Up") }
             }
+            Text("Music", modifier = Modifier.clickable { onPath("") }.padding(8.dp), color = MaterialTheme.colorScheme.primary)
+            FolderPaths.breadcrumbPaths(path).forEach { crumb ->
+                Text(
+                    "/ ${FolderPaths.name(crumb)}",
+                    modifier = Modifier.clickable { onPath(crumb) }.padding(8.dp),
+                    maxLines = 1,
+                )
+            }
+        }
+        if (nestedTracks.isNotEmpty()) {
+            FolderPlaybackBar(
+                title = if (path.isBlank()) "All folders" else node.name,
+                tracks = nestedTracks,
+                showBack = false,
+                onBack = {},
+                onPlay = { viewModel.playTracks(nestedTracks) },
+                onShuffle = { viewModel.shuffleTracks(nestedTracks) },
+            )
+        }
+        if (tree.trackCount == 0 && node.children.isEmpty() && directTracks.isEmpty()) {
+            EmptyLibraryMessage(folderEmptyMessage(state))
+            return
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
             items(node.children, key = { it.path }) { child ->
@@ -337,26 +374,81 @@ private fun FolderPane(
                     Text("${child.trackCount} tracks", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            val direct = if (path.isBlank()) emptyList() else viewModel.tracksInFolder(path).filter { it.folderPath == path || it.folderPath.endsWith(path) }
-            items(if (path.isBlank()) emptyList() else direct, key = { it.id }) { track ->
-                Text(
-                    track.title,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenTracks(node.name, direct) }
-                        .padding(horizontal = layout.listHorizontalPadding.dp, vertical = 10.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            itemsIndexed(directTracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
+                TrackRow(
+                    track = track,
+                    selected = track.id in state.selectedIds,
+                    selectionMode = state.selectionMode,
+                    favorite = track.id in state.favorites,
+                    queues = state.queues,
+                    onClick = {
+                        if (state.selectionMode) viewModel.toggleSelected(track.id) else viewModel.playTracks(directTracks, index)
+                    },
+                    onLongClick = { viewModel.enterSelection(track.id) },
+                    onPlayNext = { viewModel.playNext(listOf(track)) },
+                    onAddToQueue = { viewModel.addToQueue(listOf(track)) },
+                    onSendToQueue = { viewModel.sendToQueue(it, listOf(track)) },
+                    onFavorite = { viewModel.toggleFavorite(track.id) },
+                    onEditTags = { onEditTags(listOf(track)) },
                 )
             }
         }
     }
 }
 
+@Composable
+private fun FolderPlaybackBar(
+    title: String,
+    tracks: List<Track>,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    onPlay: () -> Unit,
+    onShuffle: () -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showBack) {
+            TextButton(onClick = onBack) { Text("Back") }
+        }
+        Text(
+            title,
+            style = if (layout.isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 8.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        TextButton(onClick = onPlay, enabled = tracks.isNotEmpty()) { Text("Play") }
+        TextButton(onClick = onShuffle, enabled = tracks.isNotEmpty()) { Text("Shuffle") }
+    }
+}
+
+@Composable
+private fun EmptyLibraryMessage(message: String) {
+    val layout = LocalCadenceLayout.current
+    Text(
+        message,
+        modifier = Modifier.padding(layout.screenPadding.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+    )
+}
+
+private fun folderEmptyMessage(state: LibraryUiState): String = when {
+    state.scanning -> "Scanning folders…"
+    state.tracks.isEmpty() -> "No songs in the library"
+    state.folders.isEmpty() && state.folderTree.trackCount == 0 -> "Loading folders…"
+    else -> "No folders found"
+}
+
 private fun findNode(node: FolderNode, path: String): FolderNode? {
-    if (path.isBlank() || node.path == path) return node
+    val target = FolderPaths.normalize(path)
+    if (target.isBlank() || FolderPaths.normalize(node.path) == target) return node
     node.children.forEach { child ->
-        findNode(child, path)?.let { return it }
+        findNode(child, target)?.let { return it }
     }
     return null
 }

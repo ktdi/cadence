@@ -138,12 +138,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             container.library.tracks.collectLatest { tracks ->
-                val skeleton = LibraryIndex.skeleton(tracks)
-                libraryIndex.value = skeleton
+                val previousTabs = libraryIndex.value.indexedTabs
                 val active = settingsState.value.libraryTabs.resolveActive(selectedLibraryTab.value)
-                val withActive = withContext(Dispatchers.Default) { skeleton.withTab(active) }
-                libraryIndex.value = withActive
-                libraryIndex.value = withContext(Dispatchers.Default) { withActive.withAllTabs() }
+                val seeded = withContext(Dispatchers.Default) {
+                    var index = LibraryIndex.skeleton(tracks)
+                    (previousTabs + active).forEach { tab -> index = index.withTab(tab) }
+                    index
+                }
+                libraryIndex.value = seeded
+                indexAllTabs()
             }
         }
         viewModelScope.launch {
@@ -219,6 +222,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playTracks(tracks: List<Track>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
         container.playback.playTracks(tracks.map { it.id }, startIndex)
+    }
+
+    fun shuffleTracks(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        playTracks(tracks.shuffled())
     }
 
     fun playPause() = container.playback.playPause()
@@ -341,6 +349,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun folderTree() = libraryIndex.value.folderTree
     fun playlists() = container.library.playlists.value
     fun tracksInFolder(path: String) = libraryIndex.value.tracksInFolder(path)
+    fun tracksDirectlyInFolder(path: String) = libraryIndex.value.tracksDirectlyInFolder(path)
     fun tracksInAlbum(albumId: Long) = libraryIndex.value.tracksInAlbum(albumId)
     fun tracksByArtist(name: String) = libraryIndex.value.tracksByArtist(name)
     fun tracksByAlbumArtist(name: String) = libraryIndex.value.tracksByAlbumArtist(name)
@@ -435,9 +444,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val resolved = settingsState.value.libraryTabs.resolveActive(tab)
         selectedLibraryTab.value = resolved
         if (!libraryIndex.value.isIndexed(resolved)) {
-            viewModelScope.launch {
-                libraryIndex.value = withContext(Dispatchers.Default) { libraryIndex.value.withTab(resolved) }
-            }
+            viewModelScope.launch { indexTab(resolved) }
+        }
+    }
+
+    private suspend fun indexTab(tab: LibraryTab) {
+        while (true) {
+            val current = libraryIndex.value
+            if (current.isIndexed(tab)) return
+            val next = withContext(Dispatchers.Default) { current.withTab(tab) }
+            if (libraryIndex.compareAndSet(current, next)) return
+        }
+    }
+
+    private suspend fun indexAllTabs() {
+        while (true) {
+            val current = libraryIndex.value
+            if (LibraryTab.DEFAULT_ORDER.all { current.isIndexed(it) }) return
+            val next = withContext(Dispatchers.Default) { current.withAllTabs() }
+            if (libraryIndex.compareAndSet(current, next)) return
         }
     }
 

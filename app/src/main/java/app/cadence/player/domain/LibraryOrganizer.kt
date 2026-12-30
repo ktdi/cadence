@@ -43,16 +43,16 @@ object LibraryOrganizer {
             .sortedBy { it.name.lowercase() }
 
     fun folders(tracks: List<Track>): List<FolderGroup> =
-        tracks.groupBy { it.folderPath }
+        tracks.groupBy { FolderPaths.normalize(it.folderPath) }
             .map { (path, items) ->
                 FolderGroup(
                     path = path,
-                    name = items.first().folderName.ifBlank { path.substringAfterLast('/') },
+                    name = FolderPaths.name(path).ifBlank { items.first().folderName }.ifBlank { "Music" },
                     trackCount = items.size,
-                    parentPath = path.substringBeforeLast('/', missingDelimiterValue = ""),
+                    parentPath = FolderPaths.parent(path),
                 )
             }
-            .sortedBy { it.path.lowercase() }
+            .sortedWith(compareBy({ it.name.lowercase() }, { it.path.lowercase() }))
 
     fun folderTree(tracks: List<Track>): FolderNode {
         data class MutableNode(
@@ -64,11 +64,13 @@ object LibraryOrganizer {
 
         val root = MutableNode(path = "", name = "Music")
         tracks.forEach { track ->
-            val parts = track.folderPath.split('/').filter { it.isNotBlank() }
+            val folder = FolderPaths.normalize(track.folderPath)
+            val absolute = folder.startsWith("/")
+            val parts = folder.split('/').filter { it.isNotBlank() }
             var node = root
             var built = ""
             parts.forEach { part ->
-                built = if (built.isEmpty()) part else "$built/$part"
+                built = FolderPaths.treePath(built, part, absolute)
                 node = node.children.getOrPut(part) { MutableNode(built, part) }
             }
             node.trackCount += 1
@@ -102,12 +104,19 @@ object LibraryOrganizer {
     fun applyFilters(tracks: List<Track>, filters: LibraryFilters): List<Track> {
         return tracks.filter { track ->
             if (track.durationMs < filters.minDurationMs) return@filter false
-            val folder = track.folderPath
-            if (filters.excludedFolders.any { folder == it || folder.startsWith("$it/") || track.path.startsWith(it) }) {
+            val folder = FolderPaths.normalize(track.folderPath)
+            if (filters.excludedFolders.any { excluded ->
+                    val root = FolderPaths.normalize(excluded)
+                    FolderPaths.isSameOrDescendant(root, folder) || track.path.startsWith(excluded)
+                }
+            ) {
                 return@filter false
             }
             if (filters.includedFolders.isNotEmpty()) {
-                filters.includedFolders.any { folder == it || folder.startsWith("$it/") || track.path.startsWith(it) }
+                filters.includedFolders.any { included ->
+                    val root = FolderPaths.normalize(included)
+                    FolderPaths.isSameOrDescendant(root, folder) || track.path.startsWith(included)
+                }
             } else {
                 true
             }
