@@ -22,8 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
@@ -45,6 +43,7 @@ import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.HeadsetAction
 import app.cadence.player.domain.LibraryBrowseLayout
 import app.cadence.player.domain.LibraryBrowseLayouts
+import app.cadence.player.domain.Destination
 import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.ThemeMode
 import app.cadence.player.ui.LibraryUiState
@@ -199,22 +198,29 @@ private fun LibraryTabsSettings(
     Column(verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 4.dp else 6.dp)) {
         Text("Library Tabs", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Show, hide, and reorder Songs, Folders, Albums, Artists, Album artists, Genres, and Playlists. At least one tab stays visible.",
+            "Show or hide Songs, Folders, Albums, Artists, Album artists, Genres, Playlists, Search, and Queues. Long-press and drag icons on the bottom row to reorder them. At least one library tab stays visible.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
         )
-        tabs.order.forEachIndexed { index, tab ->
+        tabs.order.forEach { tab ->
             LibraryTabSettingsRow(
-                tab = tab,
+                label = tab.label,
                 visible = tab !in tabs.hidden,
                 canHide = tabs.canHide(tab),
-                canMoveUp = index > 0,
-                canMoveDown = index < tabs.order.lastIndex,
                 compact = layout.isCompact,
                 minHeight = layout.settingsTabRowMinHeight,
                 onVisible = { viewModel.setLibraryTabVisible(tab, it) },
-                onMoveUp = { viewModel.moveLibraryTab(tab, -1) },
-                onMoveDown = { viewModel.moveLibraryTab(tab, 1) },
+            )
+        }
+        state.settings.destinationOrder.normalized().order.forEach { destination ->
+            val locked = destination == Destination.LIBRARY || destination == Destination.SETTINGS
+            LibraryTabSettingsRow(
+                label = destination.label,
+                visible = locked || state.settings.destinationOrder.isVisible(destination),
+                canHide = !locked,
+                compact = layout.isCompact,
+                minHeight = layout.settingsTabRowMinHeight,
+                onVisible = { viewModel.setDestinationVisible(destination, it) },
             )
         }
         if (visibleCount == 1) {
@@ -230,16 +236,12 @@ private fun LibraryTabsSettings(
 
 @Composable
 private fun LibraryTabSettingsRow(
-    tab: LibraryTab,
+    label: String,
     visible: Boolean,
     canHide: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
     compact: Boolean,
     minHeight: Float,
     onVisible: (Boolean) -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
 ) {
     Column(
         Modifier
@@ -254,7 +256,7 @@ private fun LibraryTabSettingsRow(
         ) {
             Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
                 Text(
-                    tab.label,
+                    label,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -273,28 +275,6 @@ private fun LibraryTabSettingsRow(
                 },
                 enabled = !visible || canHide,
             )
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(
-                onClick = onMoveUp,
-                enabled = canMoveUp,
-                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-            ) {
-                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Move Up", maxLines = 1)
-            }
-            TextButton(
-                onClick = onMoveDown,
-                enabled = canMoveDown,
-                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-            ) {
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Move Down", maxLines = 1)
-            }
         }
     }
 }

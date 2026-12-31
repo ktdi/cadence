@@ -496,12 +496,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDestinationOrder(order: List<Destination>) {
         updateSettings { settings ->
-            settings.copy(destinationOrder = DestinationOrder(order).normalized())
+            settings.copy(destinationOrder = settings.destinationOrder.reorderVisible(order))
+        }
+    }
+
+    fun setDestinationVisible(destination: Destination, visible: Boolean) {
+        updateSettings { settings ->
+            settings.copy(destinationOrder = settings.destinationOrder.setVisible(destination, visible))
         }
     }
 
     fun resetLibraryTabs() {
         updateLibraryTabs { it.reset() }
+        updateSettings { settings -> settings.copy(destinationOrder = DestinationOrder()) }
     }
 
     private fun updateLibraryTabs(transform: (LibraryTabLayout) -> LibraryTabLayout) {

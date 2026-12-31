@@ -50,4 +50,23 @@ class NavReorderTest {
         assertThat(restored).isEqualTo(moved)
         assertThat(moved.reorder(0, 0)).isEqualTo(moved)
     }
+
+    @Test
+    fun searchAndQueuesCanHideButLibraryAndSettingsStayVisible() {
+        val hidden = DestinationOrder()
+            .setVisible(Destination.SEARCH, false)
+            .setVisible(Destination.QUEUES, false)
+            .setVisible(Destination.LIBRARY, false)
+            .setVisible(Destination.SETTINGS, false)
+        assertThat(hidden.visible()).containsExactly(
+            Destination.LIBRARY,
+            Destination.SETTINGS,
+        ).inOrder()
+        assertThat(DestinationOrder.fromStored(null, null).visible()).isEqualTo(Destination.DEFAULT_ORDER)
+        val restored = DestinationOrder.fromStored(
+            DestinationOrderCodec.encode(hidden),
+            DestinationOrderCodec.encodeHidden(hidden.hidden),
+        )
+        assertThat(restored.hidden).containsExactly(Destination.SEARCH, Destination.QUEUES)
+    }
 }

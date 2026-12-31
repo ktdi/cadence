@@ -179,8 +179,13 @@ data class CadenceLayoutMetrics(
     fun bottomIconCapacity(availableWidthDp: Float): Int =
         (availableWidthDp / floatingNavButtonSize).toInt().coerceAtLeast(0)
 
-    fun libraryTabsOnBottom(availableWidthDp: Float, tabCount: Int, dividerDp: Float = 8f): Int {
-        val reserved = floatingNavButtonSize * 4f + dividerDp // library, search, queues, settings
+    fun libraryTabsOnBottom(
+        availableWidthDp: Float,
+        tabCount: Int,
+        dividerDp: Float = 8f,
+        destinationCount: Int = 4,
+    ): Int {
+        val reserved = floatingNavButtonSize * destinationCount + dividerDp
         val remaining = (availableWidthDp - reserved).coerceAtLeast(0f)
         return minOf(tabCount, (remaining / floatingNavButtonSize).toInt().coerceAtLeast(0))
     }

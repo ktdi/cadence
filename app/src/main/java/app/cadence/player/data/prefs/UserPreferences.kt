@@ -86,6 +86,7 @@ class UserPreferences(private val context: Context) {
         val genreBrowseLayout = stringPreferencesKey("genre_browse_layout")
         val libraryTabPosition = stringPreferencesKey("library_tab_position")
         val destinationOrder = stringPreferencesKey("destination_order")
+        val hiddenDestinations = stringPreferencesKey("hidden_destinations")
     }
 
     val settings: Flow<CadenceSettings> = context.dataStore.data.map { prefs -> prefs.toSettings() }
@@ -128,6 +129,7 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.genreBrowseLayout] = next.libraryBrowseLayouts.genres.name
             prefs[Keys.libraryTabPosition] = next.libraryTabPosition.name
             prefs[Keys.destinationOrder] = DestinationOrderCodec.encode(next.destinationOrder)
+            prefs[Keys.hiddenDestinations] = DestinationOrderCodec.encodeHidden(next.destinationOrder.hidden)
         }
     }
 
@@ -163,7 +165,7 @@ class UserPreferences(private val context: Context) {
             genres = this[Keys.genreBrowseLayout],
         ),
         libraryTabPosition = LibraryTabPositionSetting.parse(this[Keys.libraryTabPosition]),
-        destinationOrder = DestinationOrder.fromStored(this[Keys.destinationOrder]),
+        destinationOrder = DestinationOrder.fromStored(this[Keys.destinationOrder], this[Keys.hiddenDestinations]),
     )
 
     private fun String?.toHeadset(default: HeadsetAction): HeadsetAction =

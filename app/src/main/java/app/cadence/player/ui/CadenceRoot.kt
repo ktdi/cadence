@@ -136,6 +136,14 @@ private fun CadenceRootContent(
     val exportM3u = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
         uri?.let { viewModel.exportM3u(it, viewModel.tracksByIds(state.activeQueue?.trackIds.orEmpty())) }
     }
+    LaunchedEffect(tab, state.settings.destinationOrder) {
+        val destinations = state.settings.destinationOrder
+        if (tab == 1 && !destinations.isVisible(Destination.SEARCH)) tab = 0
+        if (tab == 2 && !destinations.isVisible(Destination.QUEUES)) {
+            tab = 0
+            if (overlay == Overlay.QUEUES) overlay = Overlay.NONE
+        }
+    }
     LaunchedEffect(state.message) {
         state.message?.let {
             snackbar.showSnackbar(it)
@@ -168,9 +176,13 @@ private fun CadenceRootContent(
                         val tappableBottom = WindowInsets.tappableElement.getBottom(density)
                         val bottomPad = if (tappableBottom > 0) with(density) { tappableBottom.toDp() } else 4.dp
                         val visibleTabs = libraryDragOrder ?: state.settings.libraryTabs.visibleTabs()
-                        val destinations = destinationDragOrder ?: state.settings.destinationOrder.normalized().order
+                        val destinations = destinationDragOrder ?: state.settings.destinationOrder.visible()
                         val tabsOnBottom = if (tab == 0) {
-                            layout.libraryTabsOnBottom(maxWidth.value, visibleTabs.size)
+                            layout.libraryTabsOnBottom(
+                                maxWidth.value,
+                                visibleTabs.size,
+                                destinationCount = destinations.size,
+                            )
                         } else {
                             0
                         }

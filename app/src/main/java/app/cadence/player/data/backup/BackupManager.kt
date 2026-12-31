@@ -241,6 +241,7 @@ object SettingsBackupCodec {
             .put("genreBrowseLayout", settings.libraryBrowseLayouts.genres.name)
             .put("libraryTabPosition", settings.libraryTabPosition.name)
             .put("destinationOrder", JSONArray(settings.destinationOrder.normalized().order.map { it.name }))
+            .put("hiddenDestinations", JSONArray(settings.destinationOrder.normalized().hidden.map { it.name }))
     }
 
     fun apply(current: CadenceSettings, obj: JSONObject): CadenceSettings {
@@ -273,8 +274,11 @@ object SettingsBackupCodec {
                 hasAlbumArtists = obj.has("albumArtistBrowseLayout"),
                 hasGenres = obj.has("genreBrowseLayout"),
             ),
-            destinationOrder = if (obj.has("destinationOrder")) {
-                DestinationOrder.fromBackup(obj.optJSONArray("destinationOrder")?.toStringList())
+            destinationOrder = if (obj.has("destinationOrder") || obj.has("hiddenDestinations")) {
+                DestinationOrder.fromBackup(
+                    names = obj.optJSONArray("destinationOrder")?.toStringList(),
+                    hiddenNames = obj.optJSONArray("hiddenDestinations")?.toStringList(),
+                )
             } else {
                 current.destinationOrder.normalized()
             },
