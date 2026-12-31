@@ -9,6 +9,8 @@ import app.cadence.player.data.media.StorageVolumeCatalog
 import app.cadence.player.data.prefs.CadenceSettings
 import app.cadence.player.data.tags.TagWriteResult
 import app.cadence.player.domain.AbRepeatState
+import app.cadence.player.domain.Destination
+import app.cadence.player.domain.DestinationOrder
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.LibraryIndex
 import app.cadence.player.domain.LibraryOrganizer
@@ -486,6 +488,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun moveLibraryTab(tab: LibraryTab, delta: Int) {
         updateLibraryTabs { it.move(tab, delta) }
+    }
+
+    fun setVisibleLibraryTabOrder(visibleOrder: List<LibraryTab>) {
+        updateLibraryTabs { it.withVisibleOrder(visibleOrder) }
+    }
+
+    fun setDestinationOrder(order: List<Destination>) {
+        updateSettings { settings ->
+            settings.copy(destinationOrder = DestinationOrder(order).normalized())
+        }
     }
 
     fun resetLibraryTabs() {

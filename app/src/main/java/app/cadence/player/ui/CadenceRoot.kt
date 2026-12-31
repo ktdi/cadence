@@ -26,7 +26,21 @@ import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
@@ -55,6 +69,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.cadence.player.domain.Destination
 import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.RepeatMode
 import app.cadence.player.domain.Track
@@ -110,6 +126,11 @@ private fun CadenceRootContent(
     var overflow by remember { mutableStateOf(false) }
     var showFolderFilters by remember { mutableStateOf(false) }
     var searchImeVisible by remember { mutableStateOf(false) }
+    var libraryDragOrder by remember { mutableStateOf<List<LibraryTab>?>(null) }
+    var destinationDragOrder by remember { mutableStateOf<List<Destination>?>(null) }
+    var draggingNavId by remember { mutableStateOf<String?>(null) }
+    var dragMoved by remember { mutableStateOf(false) }
+    val navIconBounds = remember { mutableStateMapOf<String, Rect>() }
     val snackbar = remember { SnackbarHostState() }
     val layout = LocalCadenceLayout.current
     val exportM3u = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
@@ -146,7 +167,8 @@ private fun CadenceRootContent(
                         val density = LocalDensity.current
                         val tappableBottom = WindowInsets.tappableElement.getBottom(density)
                         val bottomPad = if (tappableBottom > 0) with(density) { tappableBottom.toDp() } else 4.dp
-                        val visibleTabs = state.settings.libraryTabs.visibleTabs()
+                        val visibleTabs = libraryDragOrder ?: state.settings.libraryTabs.visibleTabs()
+                        val destinations = destinationDragOrder ?: state.settings.destinationOrder.normalized().order
                         val tabsOnBottom = if (tab == 0) {
                             layout.libraryTabsOnBottom(maxWidth.value, visibleTabs.size)
                         } else {
@@ -260,9 +282,53 @@ private fun CadenceRootContent(
                                             BottomIconRow(
                                                 tab = tab,
                                                 libraryTabs = if (tab == 0) visibleTabs.take(tabsOnBottom) else emptyList(),
+                                                destinations = destinations,
                                                 showLibraryChrome = tab == 0,
                                                 selectedLibraryTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab),
                                                 viewModel = viewModel,
+                                                draggingId = draggingNavId,
+                                                iconBounds = navIconBounds,
+                                                onDragStart = { id ->
+                                                    draggingNavId = id
+                                                    dragMoved = false
+                                                },
+                                                onDrag = { id, root ->
+                                                    dragMoved = true
+                                                    if (id.startsWith("lib-")) {
+                                                        val order = (libraryDragOrder ?: visibleTabs).toMutableList()
+                                                        val from = order.indexOfFirst { "lib-${it.name}" == id }
+                                                        val target = navIconBounds.entries.firstOrNull { (key, rect) ->
+                                                            key.startsWith("lib-") && rect.contains(root)
+                                                        }?.key
+                                                        val to = order.indexOfFirst { "lib-${it.name}" == target }
+                                                        if (from >= 0 && to >= 0 && from != to) {
+                                                            val item = order.removeAt(from)
+                                                            order.add(to, item)
+                                                            libraryDragOrder = order
+                                                        }
+                                                    } else if (id.startsWith("dest-")) {
+                                                        val order = (destinationDragOrder ?: destinations).toMutableList()
+                                                        val from = order.indexOfFirst { "dest-${it.name}" == id }
+                                                        val target = navIconBounds.entries.firstOrNull { (key, rect) ->
+                                                            key.startsWith("dest-") && rect.contains(root)
+                                                        }?.key
+                                                        val to = order.indexOfFirst { "dest-${it.name}" == target }
+                                                        if (from >= 0 && to >= 0 && from != to) {
+                                                            val item = order.removeAt(from)
+                                                            order.add(to, item)
+                                                            destinationDragOrder = order
+                                                        }
+                                                    }
+                                                },
+                                                onDragEnd = { moved ->
+                                                    if (moved) {
+                                                        libraryDragOrder?.let(viewModel::setVisibleLibraryTabOrder)
+                                                        destinationDragOrder?.let(viewModel::setDestinationOrder)
+                                                    }
+                                                    libraryDragOrder = null
+                                                    destinationDragOrder = null
+                                                    draggingNavId = null
+                                                },
                                                 onLibrary = { tab = 0 },
                                                 onSearch = { tab = 1 },
                                                 onQueues = { tab = 2; overlay = Overlay.QUEUES },
@@ -276,6 +342,31 @@ private fun CadenceRootContent(
                                         tabs = overflowTabs,
                                         selectedLibraryTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab),
                                         viewModel = viewModel,
+                                        draggingId = draggingNavId,
+                                        iconBounds = navIconBounds,
+                                        onDragStart = { id ->
+                                            draggingNavId = id
+                                            dragMoved = false
+                                        },
+                                        onDrag = { id, root ->
+                                            dragMoved = true
+                                            val order = (libraryDragOrder ?: visibleTabs).toMutableList()
+                                            val from = order.indexOfFirst { "lib-${it.name}" == id }
+                                            val target = navIconBounds.entries.firstOrNull { (key, rect) ->
+                                                key.startsWith("lib-") && rect.contains(root)
+                                            }?.key
+                                            val to = order.indexOfFirst { "lib-${it.name}" == target }
+                                            if (from >= 0 && to >= 0 && from != to) {
+                                                val item = order.removeAt(from)
+                                                order.add(to, item)
+                                                libraryDragOrder = order
+                                            }
+                                        },
+                                        onDragEnd = { moved ->
+                                            if (moved) libraryDragOrder?.let(viewModel::setVisibleLibraryTabOrder)
+                                            libraryDragOrder = null
+                                            draggingNavId = null
+                                        },
                                         modifier = Modifier
                                             .align(Alignment.BottomStart)
                                             .padding(bottom = iconBlock)
@@ -376,9 +467,15 @@ private fun SelectionActionsBar(
 private fun BottomIconRow(
     tab: Int,
     libraryTabs: List<LibraryTab>,
+    destinations: List<Destination>,
     showLibraryChrome: Boolean,
     selectedLibraryTab: LibraryTab,
     viewModel: MainViewModel,
+    draggingId: String?,
+    iconBounds: MutableMap<String, Rect>,
+    onDragStart: (String) -> Unit,
+    onDrag: (String, Offset) -> Unit,
+    onDragEnd: (Boolean) -> Unit,
     onLibrary: () -> Unit,
     onSearch: () -> Unit,
     onQueues: () -> Unit,
@@ -396,12 +493,18 @@ private fun BottomIconRow(
     ) {
         libraryTabs.forEach { libraryTab ->
             NamedIcon(
+                id = "lib-${libraryTab.name}",
                 selected = selectedLibraryTab == libraryTab,
                 label = libraryTab.label,
                 icon = libraryTabIcon(libraryTab),
                 pressedLabel = pressedLabel,
+                dragging = draggingId == "lib-${libraryTab.name}",
+                iconBounds = iconBounds,
                 onPressedLabel = { pressedLabel = it },
                 onClick = { viewModel.selectLibraryTab(libraryTab) },
+                onDragStart = onDragStart,
+                onDrag = onDrag,
+                onDragEnd = onDragEnd,
             )
         }
         if (showLibraryChrome) {
@@ -420,10 +523,41 @@ private fun BottomIconRow(
                 )
             }
         }
-        NamedIcon(tab == 0, "Library", CadenceIcons.LibraryMusic, pressedLabel, { pressedLabel = it }, onLibrary)
-        NamedIcon(tab == 1, "Search", Icons.Rounded.Search, pressedLabel, { pressedLabel = it }, onSearch)
-        NamedIcon(tab == 2, "Queues", CadenceIcons.QueueMusic, pressedLabel, { pressedLabel = it }, onQueues)
-        NamedIcon(tab == 3, "Settings", Icons.Rounded.Settings, pressedLabel, { pressedLabel = it }, onSettings)
+        destinations.forEach { destination ->
+            val selected = when (destination) {
+                Destination.LIBRARY -> tab == 0
+                Destination.SEARCH -> tab == 1
+                Destination.QUEUES -> tab == 2
+                Destination.SETTINGS -> tab == 3
+            }
+            val icon = when (destination) {
+                Destination.LIBRARY -> CadenceIcons.LibraryMusic
+                Destination.SEARCH -> Icons.Rounded.Search
+                Destination.QUEUES -> CadenceIcons.QueueMusic
+                Destination.SETTINGS -> Icons.Rounded.Settings
+            }
+            NamedIcon(
+                id = "dest-${destination.name}",
+                selected = selected,
+                label = destination.label,
+                icon = icon,
+                pressedLabel = pressedLabel,
+                dragging = draggingId == "dest-${destination.name}",
+                iconBounds = iconBounds,
+                onPressedLabel = { pressedLabel = it },
+                onClick = {
+                    when (destination) {
+                        Destination.LIBRARY -> onLibrary()
+                        Destination.SEARCH -> onSearch()
+                        Destination.QUEUES -> onQueues()
+                        Destination.SETTINGS -> onSettings()
+                    }
+                },
+                onDragStart = onDragStart,
+                onDrag = onDrag,
+                onDragEnd = onDragEnd,
+            )
+        }
     }
 }
 
@@ -432,6 +566,11 @@ private fun LeftOverflowColumn(
     tabs: List<LibraryTab>,
     selectedLibraryTab: LibraryTab,
     viewModel: MainViewModel,
+    draggingId: String?,
+    iconBounds: MutableMap<String, Rect>,
+    onDragStart: (String) -> Unit,
+    onDrag: (String, Offset) -> Unit,
+    onDragEnd: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val layout = LocalCadenceLayout.current
@@ -445,12 +584,18 @@ private fun LeftOverflowColumn(
     ) {
         tabs.asReversed().forEach { libraryTab ->
             NamedIcon(
+                id = "lib-${libraryTab.name}",
                 selected = selectedLibraryTab == libraryTab,
                 label = libraryTab.label,
                 icon = libraryTabIcon(libraryTab),
                 pressedLabel = pressedLabel,
+                dragging = draggingId == "lib-${libraryTab.name}",
+                iconBounds = iconBounds,
                 onPressedLabel = { pressedLabel = it },
                 onClick = { viewModel.selectLibraryTab(libraryTab) },
+                onDragStart = onDragStart,
+                onDrag = onDrag,
+                onDragEnd = onDragEnd,
             )
         }
     }
@@ -458,20 +603,32 @@ private fun LeftOverflowColumn(
 
 @Composable
 private fun NamedIcon(
+    id: String,
     selected: Boolean,
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     pressedLabel: String?,
+    dragging: Boolean,
+    iconBounds: MutableMap<String, Rect>,
     onPressedLabel: (String?) -> Unit,
     onClick: () -> Unit,
+    onDragStart: (String) -> Unit,
+    onDrag: (String, Offset) -> Unit,
+    onDragEnd: (Boolean) -> Unit,
 ) {
     Box {
         FloatingNavIcon(
+            id = id,
             selected = selected,
             label = label,
             icon = icon,
+            dragging = dragging,
+            iconBounds = iconBounds,
             onClick = onClick,
             onLongClick = { onPressedLabel(label) },
+            onDragStart = onDragStart,
+            onDrag = onDrag,
+            onDragEnd = onDragEnd,
         )
         NameMenu(pressedLabel == label, label) { onPressedLabel(null) }
     }
@@ -496,27 +653,72 @@ private fun libraryTabIcon(tab: LibraryTab) = when (tab) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FloatingNavIcon(
+    id: String,
     selected: Boolean,
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    dragging: Boolean,
+    iconBounds: MutableMap<String, Rect>,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    onDragStart: (String) -> Unit,
+    onDrag: (String, Offset) -> Unit,
+    onDragEnd: (Boolean) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
+    val haptic = LocalHapticFeedback.current
     val tint = if (selected) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val interaction = if (onLongClick != null) {
-        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-    } else {
-        Modifier.clickable(onClick = onClick)
-    }
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     Box(
         Modifier
             .size(layout.floatingNavButtonSize.dp)
-            .then(interaction),
+            .zIndex(if (dragging) 1f else 0f)
+            .graphicsLayer {
+                val scale = if (dragging) 1.15f else 1f
+                scaleX = scale
+                scaleY = scale
+            }
+            .onGloballyPositioned { coords ->
+                coordinates = coords
+                iconBounds[id] = coords.boundsInRoot()
+            }
+            .pointerInput(id) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        waitForUpOrCancellation()
+                    }
+                    if (released != null) {
+                        onClick()
+                        return@awaitEachGesture
+                    }
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onDragStart(id)
+                    var moved = false
+                    val slop = viewConfiguration.touchSlop
+                    val start = down.position
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        if ((change.position - start).getDistance() > slop) moved = true
+                        if (moved) {
+                            val root = coordinates?.localToRoot(change.position) ?: change.position
+                            onDrag(id, root)
+                        }
+                        change.consume()
+                    }
+                    if (!moved) onLongClick?.invoke()
+                    onDragEnd(moved)
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(

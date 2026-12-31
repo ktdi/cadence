@@ -12,6 +12,7 @@ import app.cadence.player.data.db.QueueEntity
 import app.cadence.player.data.db.QueueItemEntity
 import app.cadence.player.data.prefs.CadenceSettings
 import app.cadence.player.data.prefs.UserPreferences
+import app.cadence.player.domain.DestinationOrder
 import app.cadence.player.domain.LibraryBrowseLayouts
 import app.cadence.player.domain.LibraryTabLayout
 import app.cadence.player.domain.LibraryTabPositionSetting
@@ -239,6 +240,7 @@ object SettingsBackupCodec {
             .put("albumArtistBrowseLayout", settings.libraryBrowseLayouts.albumArtists.name)
             .put("genreBrowseLayout", settings.libraryBrowseLayouts.genres.name)
             .put("libraryTabPosition", settings.libraryTabPosition.name)
+            .put("destinationOrder", JSONArray(settings.destinationOrder.normalized().order.map { it.name }))
     }
 
     fun apply(current: CadenceSettings, obj: JSONObject): CadenceSettings {
@@ -271,6 +273,11 @@ object SettingsBackupCodec {
                 hasAlbumArtists = obj.has("albumArtistBrowseLayout"),
                 hasGenres = obj.has("genreBrowseLayout"),
             ),
+            destinationOrder = if (obj.has("destinationOrder")) {
+                DestinationOrder.fromBackup(obj.optJSONArray("destinationOrder")?.toStringList())
+            } else {
+                current.destinationOrder.normalized()
+            },
             libraryTabPosition = LibraryTabPositionSetting.restore(
                 current = current.libraryTabPosition,
                 raw = obj.optString("libraryTabPosition").takeIf { obj.has("libraryTabPosition") },
