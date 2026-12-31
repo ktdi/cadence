@@ -45,7 +45,6 @@ import app.cadence.player.domain.LibraryBrowseLayout
 import app.cadence.player.domain.LibraryBrowseLayouts
 import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.LibraryTabPosition
-import app.cadence.player.domain.StorageLabels
 import app.cadence.player.domain.ThemeMode
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
@@ -108,35 +107,6 @@ fun SettingsScreen(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FilterChip(state.settings.folderBrowseMode == FolderBrowseMode.TREE, { viewModel.setFolderMode(FolderBrowseMode.TREE) }, label = { Text("Folder tree") })
             FilterChip(state.settings.folderBrowseMode == FolderBrowseMode.FLAT, { viewModel.setFolderMode(FolderBrowseMode.FLAT) }, label = { Text("Flat folders") })
-        }
-        Text("Folder filters", style = MaterialTheme.typography.titleMedium)
-        Text("Tap a folder to exclude it from the library. Tap again to include it.", style = MaterialTheme.typography.bodySmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val volumes = state.storageVolumes.ifEmpty {
-                StorageLabels.inferFromPaths(state.folders.map { it.path })
-            }
-            state.folders.take(40).forEach { folder ->
-                val excluded = folder.path in state.settings.excludedFolders
-                val displayName = StorageLabels.displayPath(folder.path, volumes)
-                FilterChip(
-                    selected = excluded,
-                    onClick = {
-                        viewModel.updateSettings { settings ->
-                            val next = settings.excludedFolders.toMutableSet()
-                            if (!next.add(folder.path)) next.remove(folder.path)
-                            settings.copy(excludedFolders = next)
-                        }
-                        viewModel.rescan()
-                    },
-                    label = {
-                        Text(
-                            if (excluded) "Excluded · $displayName" else displayName,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                )
-            }
         }
         Text("Playback", style = MaterialTheme.typography.titleLarge)
         Row(verticalAlignment = Alignment.CenterVertically) {

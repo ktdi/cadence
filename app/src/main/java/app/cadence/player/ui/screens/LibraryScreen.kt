@@ -64,6 +64,7 @@ import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
 import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.TrackRow
+import app.cadence.player.ui.icons.CadenceIcons
 import app.cadence.player.ui.layout.LocalCadenceLayout
 
 @Composable
@@ -82,17 +83,24 @@ fun LibraryScreen(
     var detailGroupedByAlbum by remember { mutableStateOf(false) }
     var folderPath by remember { mutableStateOf("") }
     var overflow by remember { mutableStateOf(false) }
+    var showFolderFilters by remember { mutableStateOf(false) }
     val treeMode = state.settings.folderBrowseMode == FolderBrowseMode.TREE
-    BackHandler(enabled = detailTitle != null || (selectedTab == LibraryTab.FOLDERS && treeMode && folderPath.isNotBlank())) {
-        if (detailTitle != null) {
-            detailTitle = null
-            detailGroupedByAlbum = false
-        } else {
-            folderPath = StorageLabels.browseParent(folderPath)
+    BackHandler(enabled = showFolderFilters || detailTitle != null || (selectedTab == LibraryTab.FOLDERS && treeMode && folderPath.isNotBlank())) {
+        when {
+            showFolderFilters -> showFolderFilters = false
+            detailTitle != null -> {
+                detailTitle = null
+                detailGroupedByAlbum = false
+            }
+            else -> folderPath = StorageLabels.browseParent(folderPath)
         }
     }
 
     Column(Modifier.fillMaxSize()) {
+        if (showFolderFilters) {
+            FolderFilterScreen(state, viewModel) { showFolderFilters = false }
+            return
+        }
         if (detailTitle != null) {
             FolderPlaybackBar(
                 title = detailTitle.orEmpty(),
@@ -124,6 +132,7 @@ fun LibraryScreen(
                 onOverflowChange = { overflow = it },
                 onSelect = viewModel::selectLibraryTab,
                 onExportQueue = onExportQueue,
+                onOpenFolderFilters = { showFolderFilters = true },
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -135,6 +144,7 @@ fun LibraryScreen(
                     path = folderPath,
                     onPath = { folderPath = it },
                     onEditTags = onEditTags,
+                    onOpenFilters = { showFolderFilters = true },
                     onOpenTracks = { title, tracks ->
                         detailTitle = title
                         detailTracks = tracks
@@ -189,6 +199,7 @@ fun LibraryScreen(
                 onOverflowChange = { overflow = it },
                 onSelect = viewModel::selectLibraryTab,
                 onExportQueue = onExportQueue,
+                onOpenFolderFilters = { showFolderFilters = true },
             )
         }
     }
@@ -203,6 +214,7 @@ private fun LibraryTabBar(
     onOverflowChange: (Boolean) -> Unit,
     onSelect: (LibraryTab) -> Unit,
     onExportQueue: () -> Unit,
+    onOpenFolderFilters: () -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
     Row(
@@ -237,6 +249,10 @@ private fun LibraryTabBar(
             Icon(Icons.Rounded.MoreVert, contentDescription = "Library actions")
         }
         DropdownMenu(expanded = overflow, onDismissRequest = { onOverflowChange(false) }) {
+            DropdownMenuItem(text = { Text("Folder filters") }, onClick = {
+                onOverflowChange(false)
+                onOpenFolderFilters()
+            })
             DropdownMenuItem(text = { Text("Export queue") }, onClick = {
                 onOverflowChange(false)
                 onExportQueue()
@@ -574,6 +590,7 @@ private fun FolderPane(
     path: String,
     onPath: (String) -> Unit,
     onEditTags: (List<Track>) -> Unit,
+    onOpenFilters: () -> Unit,
     onOpenTracks: (String, List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
@@ -581,21 +598,36 @@ private fun FolderPane(
         StorageLabels.inferFromPaths(state.folders.map { it.path } + state.tracks.map { it.folderPath })
     }
     if (state.settings.folderBrowseMode == FolderBrowseMode.FLAT) {
-        if (state.folders.isEmpty()) {
-            EmptyLibraryMessage(folderEmptyMessage(state))
-            return
-        }
-        LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-            items(state.folders, key = { it.path.ifBlank { it.name } }) { folder ->
-                val tracks = viewModel.tracksForFolderPlayback(folder.path, includeSubfolders = false)
-                val displayName = StorageLabels.displayName(folder.path, folder.name, volumes)
-                FolderRow(
-                    name = displayName,
-                    subtitle = "${folder.trackCount} tracks · ${StorageLabels.displayPath(folder.path, volumes)}",
-                    playEnabled = tracks.isNotEmpty(),
-                    onOpen = { onOpenTracks(displayName, tracks) },
-                    onPlay = { viewModel.playTracks(tracks) },
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = layout.listHorizontalPadding.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Folders",
+                    modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                    style = MaterialTheme.typography.titleSmall,
                 )
+                IconButton(onClick = onOpenFilters, modifier = Modifier.size(layout.actionIconSize.dp)) {
+                    Icon(CadenceIcons.Filter, contentDescription = "Folder filters")
+                }
+            }
+            if (state.folders.isEmpty()) {
+                EmptyLibraryMessage(folderEmptyMessage(state))
+                return
+            }
+            LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+                items(state.folders, key = { it.path.ifBlank { it.name } }) { folder ->
+                    val tracks = viewModel.tracksForFolderPlayback(folder.path, includeSubfolders = false)
+                    val displayName = StorageLabels.displayName(folder.path, folder.name, volumes)
+                    FolderRow(
+                        name = displayName,
+                        subtitle = "${folder.trackCount} tracks · ${StorageLabels.displayPath(folder.path, volumes)}",
+                        playEnabled = tracks.isNotEmpty(),
+                        onOpen = { onOpenTracks(displayName, tracks) },
+                        onPlay = { viewModel.playTracks(tracks) },
+                    )
+                }
             }
         }
         return
@@ -607,30 +639,38 @@ private fun FolderPane(
     val crumbs = StorageLabels.breadcrumbs(path, volumes)
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = layout.listHorizontalPadding.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.fillMaxWidth().padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (path.isNotBlank()) {
-                TextButton(onClick = { onPath(StorageLabels.browseParent(path)) }) { Text("Up") }
+            Row(
+                Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = layout.listHorizontalPadding.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (path.isNotBlank()) {
+                    TextButton(onClick = { onPath(StorageLabels.browseParent(path)) }) { Text("Up") }
+                }
+                if (crumbs.isEmpty()) {
+                    Text(
+                        "Folders",
+                        modifier = Modifier.clickable { onPath("") }.padding(8.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                crumbs.forEachIndexed { index, crumb ->
+                    Text(
+                        if (index == 0) crumb.label else "/ ${crumb.label}",
+                        modifier = Modifier.clickable { onPath(crumb.path) }.padding(8.dp),
+                        maxLines = 1,
+                        color = if (index == crumbs.lastIndex) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
-            if (crumbs.isEmpty()) {
-                Text(
-                    "Folders",
-                    modifier = Modifier.clickable { onPath("") }.padding(8.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            crumbs.forEachIndexed { index, crumb ->
-                Text(
-                    if (index == 0) crumb.label else "/ ${crumb.label}",
-                    modifier = Modifier.clickable { onPath(crumb.path) }.padding(8.dp),
-                    maxLines = 1,
-                    color = if (index == crumbs.lastIndex) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                )
+            IconButton(onClick = onOpenFilters, modifier = Modifier.size(layout.actionIconSize.dp)) {
+                Icon(CadenceIcons.Filter, contentDescription = "Folder filters")
             }
         }
         if (nestedTracks.isNotEmpty()) {

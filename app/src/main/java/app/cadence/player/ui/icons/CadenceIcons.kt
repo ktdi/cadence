@@ -80,6 +80,12 @@ object CadenceIcons {
             "M7,7h10v3l4,-4 -4,-4v3L5,5v6h2L7,7zM17,17L7,17v-3l-4,4 4,4v-3h12v-6h-2v4zM13,15L13,9h-1l-2,1v1h1.5v4L13,15z",
         )
     }
+    val Filter: ImageVector by lazy {
+        materialIcon(
+            "Filter",
+            "M10,18h4v-2h-4v2zM3,6v2h18V6H3zm3,7h12v-2H6v2z",
+        )
+    }
     val Tune: ImageVector by lazy {
         materialIcon(
             "Tune",

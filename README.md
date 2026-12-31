@@ -15,7 +15,7 @@ The app targets **Android 9 (API 28) and above**. It never requests the `INTERNE
 ### Library
 - Instant cached library load from Room, then incremental MediaStore sync using track id, date modified, and size
 - Fast MediaStore scanner with manual rescan
-- Minimum duration filter and folder exclude filters
+- Minimum duration filter and folder exclude filters, opened from the Folders tab filter button or the library ⋮ menu
 - Songs, folders (flat list and directory tree with breadcrumbs), albums, artists, album artists, genres, and playlists
 - Settings to hide any of those library tabs (at least one stays visible) and to reorder them with Move Up / Move Down
 - Settings to show Albums, Artists, Album artists, and Genres as a grid or a one-per-row list
