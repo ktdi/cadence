@@ -8,6 +8,8 @@ enum class HeadsetAction { NONE, PLAY_PAUSE, NEXT, PREVIOUS, FAST_FORWARD, REWIN
 
 enum class FolderBrowseMode { FLAT, TREE }
 
+enum class LibraryBrowseLayout { GRID, LIST }
+
 data class Track(
     val id: Long,
     val uri: String,
@@ -46,6 +48,7 @@ data class ArtistGroup(
     val name: String,
     val trackCount: Int,
     val albumCount: Int,
+    val artworkAlbumId: Long = 0L,
 )
 
 data class GenreGroup(

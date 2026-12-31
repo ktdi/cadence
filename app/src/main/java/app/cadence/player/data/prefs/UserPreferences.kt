@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.HeadsetAction
+import app.cadence.player.domain.LibraryBrowseLayouts
 import app.cadence.player.domain.LibraryTabCodec
 import app.cadence.player.domain.LibraryTabLayout
 import app.cadence.player.domain.ThemeMode
@@ -44,6 +45,7 @@ data class CadenceSettings(
     val reverb: Int = 0,
     val activeQueueId: Long = -1L,
     val libraryTabs: LibraryTabLayout = LibraryTabLayout(),
+    val libraryBrowseLayouts: LibraryBrowseLayouts = LibraryBrowseLayouts(),
 )
 
 class UserPreferences(private val context: Context) {
@@ -72,6 +74,10 @@ class UserPreferences(private val context: Context) {
         val activeQueue = longPreferencesKey("active_queue")
         val libraryTabOrder = stringPreferencesKey("library_tab_order")
         val hiddenLibraryTabs = stringPreferencesKey("hidden_library_tabs")
+        val albumBrowseLayout = stringPreferencesKey("album_browse_layout")
+        val artistBrowseLayout = stringPreferencesKey("artist_browse_layout")
+        val albumArtistBrowseLayout = stringPreferencesKey("album_artist_browse_layout")
+        val genreBrowseLayout = stringPreferencesKey("genre_browse_layout")
     }
 
     val settings: Flow<CadenceSettings> = context.dataStore.data.map { prefs -> prefs.toSettings() }
@@ -105,6 +111,10 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.activeQueue] = next.activeQueueId
             prefs[Keys.libraryTabOrder] = LibraryTabCodec.encodeOrder(next.libraryTabs.order)
             prefs[Keys.hiddenLibraryTabs] = LibraryTabCodec.encodeHidden(next.libraryTabs.hidden)
+            prefs[Keys.albumBrowseLayout] = next.libraryBrowseLayouts.albums.name
+            prefs[Keys.artistBrowseLayout] = next.libraryBrowseLayouts.artists.name
+            prefs[Keys.albumArtistBrowseLayout] = next.libraryBrowseLayouts.albumArtists.name
+            prefs[Keys.genreBrowseLayout] = next.libraryBrowseLayouts.genres.name
         }
     }
 
@@ -133,6 +143,12 @@ class UserPreferences(private val context: Context) {
         reverb = this[Keys.reverb] ?: 0,
         activeQueueId = this[Keys.activeQueue] ?: -1L,
         libraryTabs = LibraryTabLayout.fromStored(this[Keys.libraryTabOrder], this[Keys.hiddenLibraryTabs]),
+        libraryBrowseLayouts = LibraryBrowseLayouts.fromStored(
+            albums = this[Keys.albumBrowseLayout],
+            artists = this[Keys.artistBrowseLayout],
+            albumArtists = this[Keys.albumArtistBrowseLayout],
+            genres = this[Keys.genreBrowseLayout],
+        ),
     )
 
     private fun String?.toHeadset(default: HeadsetAction): HeadsetAction =

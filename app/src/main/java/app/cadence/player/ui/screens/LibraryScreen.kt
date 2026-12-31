@@ -35,17 +35,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.AlbumGroup
+import app.cadence.player.domain.ArtistAlbumGrouping
 import app.cadence.player.domain.ArtistGroup
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.FolderNode
 import app.cadence.player.domain.FolderPaths
 import app.cadence.player.domain.GenreGroup
+import app.cadence.player.domain.LibraryBrowseLayout
 import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.StorageLabels
 import app.cadence.player.domain.SmartPlaylistKind
@@ -68,11 +74,13 @@ fun LibraryScreen(
     val selectedIndex = visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
     var detailTitle by remember { mutableStateOf<String?>(null) }
     var detailTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var detailGroupedByAlbum by remember { mutableStateOf(false) }
     var folderPath by remember { mutableStateOf("") }
     val treeMode = state.settings.folderBrowseMode == FolderBrowseMode.TREE
     BackHandler(enabled = detailTitle != null || (selectedTab == LibraryTab.FOLDERS && treeMode && folderPath.isNotBlank())) {
         if (detailTitle != null) {
             detailTitle = null
+            detailGroupedByAlbum = false
         } else {
             folderPath = StorageLabels.browseParent(folderPath)
         }
@@ -84,12 +92,17 @@ fun LibraryScreen(
                 title = detailTitle.orEmpty(),
                 tracks = detailTracks,
                 showBack = true,
-                onBack = { detailTitle = null },
+                onBack = {
+                    detailTitle = null
+                    detailGroupedByAlbum = false
+                },
                 onPlay = { viewModel.playTracks(detailTracks) },
                 onShuffle = { viewModel.shuffleTracks(detailTracks) },
             )
             if (detailTracks.isEmpty()) {
                 EmptyLibraryMessage("No songs in this folder")
+            } else if (detailGroupedByAlbum) {
+                ArtistAlbumDetail(detailTracks, state, viewModel, onEditTags)
             } else {
                 TrackList(detailTracks, state, viewModel, onEditTags)
             }
@@ -127,27 +140,117 @@ fun LibraryScreen(
                 onOpenTracks = { title, tracks ->
                     detailTitle = title
                     detailTracks = tracks
+                    detailGroupedByAlbum = false
                 },
             )
-            LibraryTab.ALBUMS -> AlbumGrid(state.albums) { album ->
+            LibraryTab.ALBUMS -> AlbumGrid(
+                albums = state.albums,
+                listLayout = state.settings.libraryBrowseLayouts.albums == LibraryBrowseLayout.LIST,
+            ) { album ->
                 detailTitle = album.name
                 detailTracks = viewModel.tracksInAlbum(album.albumId)
+                detailGroupedByAlbum = false
             }
-            LibraryTab.ARTISTS -> ArtistGrid(state.artists) { artist ->
+            LibraryTab.ARTISTS -> ArtistGrid(
+                artists = state.artists,
+                listLayout = state.settings.libraryBrowseLayouts.artists == LibraryBrowseLayout.LIST,
+            ) { artist ->
                 detailTitle = artist.name
-                detailTracks = viewModel.tracksByArtist(artist.name)
+                detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByArtist(artist.name))
+                detailGroupedByAlbum = true
             }
-            LibraryTab.ALBUM_ARTISTS -> ArtistGrid(state.albumArtists) { artist ->
+            LibraryTab.ALBUM_ARTISTS -> ArtistGrid(
+                artists = state.albumArtists,
+                listLayout = state.settings.libraryBrowseLayouts.albumArtists == LibraryBrowseLayout.LIST,
+            ) { artist ->
                 detailTitle = artist.name
-                detailTracks = viewModel.tracksByAlbumArtist(artist.name)
+                detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByAlbumArtist(artist.name))
+                detailGroupedByAlbum = true
             }
-            LibraryTab.GENRES -> GenreGrid(state.genres) { genre ->
+            LibraryTab.GENRES -> GenreGrid(
+                genres = state.genres,
+                listLayout = state.settings.libraryBrowseLayouts.genres == LibraryBrowseLayout.LIST,
+            ) { genre ->
                 detailTitle = genre.name
                 detailTracks = viewModel.tracksByGenre(genre.name)
+                detailGroupedByAlbum = false
             }
             LibraryTab.PLAYLISTS -> PlaylistPane(state, viewModel) { title, tracks ->
                 detailTitle = title
                 detailTracks = tracks
+                detailGroupedByAlbum = false
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistAlbumDetail(
+    tracks: List<Track>,
+    state: LibraryUiState,
+    viewModel: MainViewModel,
+    onEditTags: (List<Track>) -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    val sections = remember(tracks) { ArtistAlbumGrouping.sections(tracks) }
+    val indexById = remember(tracks) { tracks.mapIndexed { index, track -> track.id to index }.toMap() }
+    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+        sections.forEach { section ->
+            item(key = "album-${section.albumId}-${section.name}") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = layout.listHorizontalPadding.dp,
+                            vertical = layout.listVerticalPadding.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AlbumArt(
+                        albumId = section.artworkAlbumId,
+                        contentDescription = section.name,
+                        modifier = Modifier.size(layout.trackArtSize.dp),
+                        corner = layout.trackArtCorner.dp,
+                        sizeHint = layout.trackArtSize.dp,
+                    )
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .padding(start = if (layout.isCompact) 8.dp else 12.dp),
+                    ) {
+                        Text(section.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (section.year > 0) "${section.year} · ${section.tracks.size} tracks" else "${section.tracks.size} tracks",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextButton(onClick = { viewModel.playTracks(section.tracks) }) { Text("Play") }
+                }
+            }
+            items(section.tracks, key = { it.id }, contentType = { "track" }) { track ->
+                TrackRow(
+                    track = track,
+                    selected = track.id in state.selectedIds,
+                    selectionMode = state.selectionMode,
+                    favorite = track.id in state.favorites,
+                    queues = state.queues,
+                    onClick = {
+                        if (state.selectionMode) {
+                            viewModel.toggleSelected(track.id)
+                        } else {
+                            viewModel.playTracks(tracks, indexById[track.id] ?: 0)
+                        }
+                    },
+                    onLongClick = { viewModel.enterSelection(track.id) },
+                    onPlayNext = { viewModel.playNext(listOf(track)) },
+                    onAddToQueue = { viewModel.addToQueue(listOf(track)) },
+                    onSendToQueue = { viewModel.sendToQueue(it, listOf(track)) },
+                    onFavorite = { viewModel.toggleFavorite(track.id) },
+                    onEditTags = { onEditTags(listOf(track)) },
+                )
             }
         }
     }
@@ -183,8 +286,25 @@ private fun TrackList(
 }
 
 @Composable
-private fun AlbumGrid(albums: List<AlbumGroup>, onClick: (AlbumGroup) -> Unit) {
+private fun AlbumGrid(
+    albums: List<AlbumGroup>,
+    listLayout: Boolean,
+    onClick: (AlbumGroup) -> Unit,
+) {
     val layout = LocalCadenceLayout.current
+    if (listLayout) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+            items(albums, key = { it.albumId }, contentType = { "album" }) { album ->
+                LibraryListRow(
+                    title = album.name,
+                    subtitle = "${album.artist} · ${album.trackCount} tracks",
+                    albumId = album.albumId,
+                    onClick = { onClick(album) },
+                )
+            }
+        }
+        return
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(layout.albumGridColumns),
         contentPadding = PaddingValues(
@@ -226,8 +346,26 @@ private fun AlbumGrid(albums: List<AlbumGroup>, onClick: (AlbumGroup) -> Unit) {
 }
 
 @Composable
-private fun ArtistGrid(artists: List<ArtistGroup>, onClick: (ArtistGroup) -> Unit) {
+private fun ArtistGrid(
+    artists: List<ArtistGroup>,
+    listLayout: Boolean,
+    onClick: (ArtistGroup) -> Unit,
+) {
     val layout = LocalCadenceLayout.current
+    if (listLayout) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+            itemsIndexed(artists, key = { _, artist -> artist.name }, contentType = { _, _ -> "artist" }) { _, artist ->
+                LibraryListRow(
+                    title = artist.name,
+                    subtitle = "${artist.albumCount} albums · ${artist.trackCount} tracks",
+                    albumId = artist.artworkAlbumId,
+                    fallbackInitial = artist.name,
+                    onClick = { onClick(artist) },
+                )
+            }
+        }
+        return
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(layout.artistGridColumns),
         contentPadding = PaddingValues(
@@ -260,8 +398,25 @@ private fun ArtistGrid(artists: List<ArtistGroup>, onClick: (ArtistGroup) -> Uni
 }
 
 @Composable
-private fun GenreGrid(genres: List<GenreGroup>, onClick: (GenreGroup) -> Unit) {
+private fun GenreGrid(
+    genres: List<GenreGroup>,
+    listLayout: Boolean,
+    onClick: (GenreGroup) -> Unit,
+) {
     val layout = LocalCadenceLayout.current
+    if (listLayout) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+            itemsIndexed(genres, key = { _, genre -> genre.name }, contentType = { _, _ -> "genre" }) { _, genre ->
+                LibraryListRow(
+                    title = genre.name,
+                    subtitle = "${genre.trackCount} tracks",
+                    fallbackInitial = genre.name,
+                    onClick = { onClick(genre) },
+                )
+            }
+        }
+        return
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(layout.artistGridColumns),
         contentPadding = PaddingValues(
@@ -288,6 +443,65 @@ private fun GenreGrid(genres: List<GenreGroup>, onClick: (GenreGroup) -> Unit) {
                     maxLines = 1,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun LibraryListRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    albumId: Long = 0L,
+    fallbackInitial: String = title,
+) {
+    val layout = LocalCadenceLayout.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(
+                horizontal = layout.listHorizontalPadding.dp,
+                vertical = layout.listVerticalPadding.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (albumId > 0L) {
+            AlbumArt(
+                albumId = albumId,
+                contentDescription = title,
+                modifier = Modifier.size(layout.trackArtSize.dp),
+                corner = layout.trackArtCorner.dp,
+                sizeHint = layout.trackArtSize.dp,
+            )
+        } else {
+            Box(
+                Modifier
+                    .size(layout.trackArtSize.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    fallbackInitial.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(start = if (layout.isCompact) 8.dp else 12.dp),
+        ) {
+            Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -41,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.HeadsetAction
+import app.cadence.player.domain.LibraryBrowseLayout
+import app.cadence.player.domain.LibraryBrowseLayouts
 import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.StorageLabels
 import app.cadence.player.domain.ThemeMode
@@ -92,6 +94,7 @@ fun SettingsScreen(
         }
         Text("Library", style = MaterialTheme.typography.titleLarge)
         LibraryTabsSettings(state, viewModel)
+        LibraryLayoutSettings(state, viewModel)
         Text("Minimum duration ${(state.settings.minDurationMs / 1000)}s")
         Slider(
             value = state.settings.minDurationMs.toFloat(),
@@ -154,6 +157,47 @@ fun SettingsScreen(
         }
         Text("Cadence is fully offline. No internet permission is requested.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
         Spacer(Modifier.padding(bottom = 96.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryLayoutSettings(
+    state: LibraryUiState,
+    viewModel: MainViewModel,
+) {
+    val layout = LocalCadenceLayout.current
+    Column(verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 4.dp else 6.dp)) {
+        Text("Library layout", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Choose a two-column grid or a one-per-row list for Albums, Artists, Album artists, and Genres.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+        LibraryBrowseLayouts.GRID_TABS.forEach { tab ->
+            val selected = state.settings.libraryBrowseLayouts.layoutFor(tab)
+            Text(tab.label, style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(
+                    selected = selected == LibraryBrowseLayout.GRID,
+                    onClick = {
+                        viewModel.updateSettings { settings ->
+                            settings.copy(libraryBrowseLayouts = settings.libraryBrowseLayouts.withLayout(tab, LibraryBrowseLayout.GRID))
+                        }
+                    },
+                    label = { Text("Grid") },
+                )
+                FilterChip(
+                    selected = selected == LibraryBrowseLayout.LIST,
+                    onClick = {
+                        viewModel.updateSettings { settings ->
+                            settings.copy(libraryBrowseLayouts = settings.libraryBrowseLayouts.withLayout(tab, LibraryBrowseLayout.LIST))
+                        }
+                    },
+                    label = { Text("List") },
+                )
+            }
+        }
     }
 }
 

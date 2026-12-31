@@ -22,6 +22,7 @@ object LibraryOrganizer {
                     name = name,
                     trackCount = items.size,
                     albumCount = items.map { it.albumId }.toSet().size,
+                    artworkAlbumId = items.first().albumId,
                 )
             }
             .sortedBy { it.name.lowercase() }
@@ -33,6 +34,7 @@ object LibraryOrganizer {
                     name = name,
                     trackCount = items.size,
                     albumCount = items.map { it.albumId }.toSet().size,
+                    artworkAlbumId = items.first().albumId,
                 )
             }
             .sortedBy { it.name.lowercase() }

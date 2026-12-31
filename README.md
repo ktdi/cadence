@@ -18,6 +18,7 @@ The app targets **Android 9 (API 28) and above**. It never requests the `INTERNE
 - Minimum duration filter and folder exclude filters
 - Songs, folders (flat list and directory tree with breadcrumbs), albums, artists, album artists, genres, and playlists
 - Settings to hide any of those library tabs (at least one stays visible) and to reorder them with Move Up / Move Down
+- Settings to show Albums, Artists, Album artists, and Genres as a grid or a one-per-row list
 - Smart playlists: Favorites, Recently Added, Most Played, Recently Played, Never Played
 - Local M3U / M3U8 import and export through the Storage Access Framework
 - Instant search across songs, albums, artists, folders, and genres
