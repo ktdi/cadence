@@ -72,6 +72,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -116,7 +118,7 @@ fun LibraryScreen(
     onExportQueue: () -> Unit = {},
     showFolderFilters: Boolean = false,
     onShowFolderFilters: (Boolean) -> Unit = {},
-    playerButton: (@Composable () -> Unit)? = null,
+    playerBar: (@Composable () -> Unit)? = null,
     onEditTags: (List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
@@ -127,6 +129,8 @@ fun LibraryScreen(
     var folderPath by remember { mutableStateOf("") }
     var listQuery by remember { mutableStateOf("") }
     var appliedQuery by remember { mutableStateOf("") }
+    var searchExpanded by remember { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
     val treeMode = state.settings.folderBrowseMode == FolderBrowseMode.TREE
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -137,12 +141,20 @@ fun LibraryScreen(
     fun clearListQuery() {
         listQuery = ""
         appliedQuery = ""
+        searchExpanded = false
         hideKeyboard()
     }
     LaunchedEffect(selectedTab, folderPath) {
         listQuery = ""
         appliedQuery = ""
+        searchExpanded = false
         hideKeyboard()
+    }
+    LaunchedEffect(searchExpanded) {
+        if (searchExpanded) {
+            searchFocus.requestFocus()
+            keyboard?.show()
+        }
     }
     LaunchedEffect(listQuery) {
         delay(100)
@@ -159,6 +171,7 @@ fun LibraryScreen(
     BackHandler(
         enabled = showFolderFilters ||
             detailTitle != null ||
+            searchExpanded ||
             listQuery.isNotBlank() ||
             (selectedTab == LibraryTab.FOLDERS && treeMode && folderPath.isNotBlank()),
     ) {
@@ -168,7 +181,7 @@ fun LibraryScreen(
                 detailTitle = null
                 detailGroupedByAlbum = false
             }
-            listQuery.isNotBlank() -> clearListQuery()
+            searchExpanded || listQuery.isNotBlank() -> clearListQuery()
             else -> folderPath = StorageLabels.browseParent(folderPath)
         }
     }
@@ -224,23 +237,24 @@ fun LibraryScreen(
 
     Box(Modifier.fillMaxSize()) {
         if (showFolderFilters) {
-            val extra = if (playerButton != null) layout.compactPlayerOuter.dp else 0.dp
+            val extra = if (playerBar != null) layout.miniPlayerBarHeight.dp else 0.dp
             CompositionLocalProvider(LocalBottomChrome provides LocalBottomChrome.current + extra) {
                 Box(Modifier.fillMaxSize()) {
                     FolderFilterScreen(state, viewModel) { onShowFolderFilters(false) }
-                    if (playerButton != null) {
+                    if (playerBar != null) {
                         Box(
                             Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 8.dp, bottom = LocalBottomChrome.current - extra),
-                        ) { playerButton() }
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(start = 8.dp, end = 8.dp, bottom = LocalBottomChrome.current - extra),
+                        ) { playerBar() }
                     }
                 }
             }
             return
         }
         if (detailTitle != null) {
-            val extra = if (playerButton != null) layout.compactPlayerOuter.dp else 0.dp
+            val extra = if (playerBar != null) layout.miniPlayerBarHeight.dp else 0.dp
             CompositionLocalProvider(LocalBottomChrome provides LocalBottomChrome.current + extra) {
             Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
@@ -263,19 +277,25 @@ fun LibraryScreen(
                 TrackList(detailTracks, state, viewModel, onEditTags)
             }
             }
-            if (playerButton != null) {
+            if (playerBar != null) {
                 Box(
                     Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 8.dp, bottom = LocalBottomChrome.current - extra),
-                ) { playerButton() }
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = 8.dp, end = 8.dp, bottom = LocalBottomChrome.current - extra),
+                ) { playerBar() }
             }
             }
             }
             return
         }
         val chrome = LocalBottomChrome.current
-        val line = layout.controlLineHeight(hasPlayer = playerButton != null, hasSearch = true).dp
+        val searchOpen = searchExpanded || listQuery.isNotBlank()
+        val line = layout.controlLineHeight(
+            hasPlayer = playerBar != null,
+            hasSearch = true,
+            searchExpanded = searchOpen,
+        ).dp
         CompositionLocalProvider(
             LocalBottomChrome provides chrome + line,
         ) {
@@ -353,17 +373,22 @@ fun LibraryScreen(
                 .padding(start = 8.dp, end = 8.dp, bottom = chrome),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (playerButton != null) {
-                playerButton()
-                Spacer(Modifier.width(8.dp))
+            if (searchOpen) {
+                InListSearchField(
+                    query = listQuery,
+                    onQueryChange = { listQuery = it },
+                    onClear = { clearListQuery() },
+                    onSearch = { hideKeyboard() },
+                    focusRequester = searchFocus,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                SearchIconButton(onClick = { searchExpanded = true })
+                if (playerBar != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) { playerBar() }
+                }
             }
-            InListSearchField(
-                query = listQuery,
-                onQueryChange = { listQuery = it },
-                onClear = { clearListQuery() },
-                onSearch = { hideKeyboard() },
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 }
@@ -374,6 +399,7 @@ private fun InListSearchField(
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
     onSearch: () -> Unit,
+    focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     val layout = LocalCadenceLayout.current
@@ -398,7 +424,8 @@ private fun InListSearchField(
             onValueChange = onQueryChange,
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 8.dp)
+                .focusRequester(focusRequester),
             singleLine = true,
             textStyle = TextStyle(
                 color = textColor,
@@ -421,11 +448,27 @@ private fun InListSearchField(
                 }
             },
         )
-        if (query.isNotEmpty()) {
-            IconButton(onClick = onClear, modifier = Modifier.size(layout.inListSearchHeight.dp)) {
-                Icon(CadenceIcons.Close, contentDescription = "Clear search")
-            }
+        IconButton(onClick = onClear, modifier = Modifier.size(layout.inListSearchHeight.dp)) {
+            Icon(CadenceIcons.Close, contentDescription = "Close search")
         }
+    }
+}
+
+@Composable
+private fun SearchIconButton(onClick: () -> Unit) {
+    val layout = LocalCadenceLayout.current
+    Box(
+        Modifier
+            .size(layout.searchIconSize.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Rounded.Search,
+            contentDescription = "Search in this list",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(layout.floatingNavGlyphSize.dp),
+        )
     }
 }
 

@@ -95,12 +95,14 @@ class LayoutMetricsTest {
         assertThat(regular.libraryTabRowHeight).isLessThan(48f)
         assertThat(compact.floatingNavButtonSize).isAtLeast(40f)
         assertThat(regular.floatingNavButtonSize).isAtMost(48f)
-        assertThat(compact.compactPlayerSize).isAtLeast(40f)
-        assertThat(regular.compactPlayerSize).isAtMost(44f)
+        assertThat(compact.searchIconSize).isAtLeast(40f)
+        assertThat(regular.searchIconSize).isAtMost(44f)
         assertThat(compact.controlLineHeight(hasPlayer = true, hasSearch = true))
-            .isEqualTo(compact.compactPlayerOuter)
+            .isEqualTo(compact.miniPlayerBarHeight)
         assertThat(compact.controlLineHeight(hasPlayer = false, hasSearch = true))
-            .isEqualTo(compact.inListSearchHeight)
+            .isEqualTo(compact.searchIconSize)
+        assertThat(compact.controlLineHeight(hasPlayer = true, hasSearch = true, searchExpanded = true))
+            .isEqualTo(maxOf(compact.miniPlayerBarHeight, compact.inListSearchHeight))
     }
 
     @Test

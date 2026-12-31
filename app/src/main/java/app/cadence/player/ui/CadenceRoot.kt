@@ -5,12 +5,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
@@ -42,6 +42,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -60,13 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.LibraryTab
@@ -161,11 +156,11 @@ private fun CadenceRootContent(
                         val showIcons = overlay == Overlay.NONE
                         val hasPlayer = showIcons && state.nowPlaying.hasMedia
                         val iconBlock = if (showIcons) layout.floatingNavButtonSize.dp + bottomPad else bottomPad
-                        val otherTabLine = if (tab != 0 && hasPlayer) layout.compactPlayerOuter.dp else 0.dp
+                        val otherTabLine = if (tab != 0 && hasPlayer) layout.miniPlayerBarHeight.dp else 0.dp
                         val chrome = iconBlock + otherTabLine
-                        val playerButton: (@Composable () -> Unit)? = if (hasPlayer) {
+                        val playerBar: (@Composable () -> Unit)? = if (hasPlayer) {
                             {
-                                CompactPlayerButton(
+                                CompactMiniPlayer(
                                     state = state,
                                     viewModel = viewModel,
                                     onOpen = { overlay = Overlay.NOW_PLAYING },
@@ -203,7 +198,7 @@ private fun CadenceRootContent(
                                                 onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
                                                 showFolderFilters = showFolderFilters,
                                                 onShowFolderFilters = { showFolderFilters = it },
-                                                playerButton = playerButton,
+                                                playerBar = playerBar,
                                             ) { tracks ->
                                                 tagTracks = tracks
                                                 overlay = Overlay.TAGS
@@ -227,7 +222,7 @@ private fun CadenceRootContent(
                                                 onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
                                                 showFolderFilters = showFolderFilters,
                                                 onShowFolderFilters = { showFolderFilters = it },
-                                                playerButton = playerButton,
+                                                playerBar = playerBar,
                                             ) { tracks ->
                                                 tagTracks = tracks
                                                 overlay = Overlay.TAGS
@@ -240,11 +235,12 @@ private fun CadenceRootContent(
                                         .align(Alignment.BottomCenter)
                                         .fillMaxWidth(),
                                 ) {
-                                    if (tab != 0 && playerButton != null) {
+                                    if (tab != 0 && playerBar != null) {
                                         Box(
                                             Modifier
-                                                .padding(start = leftInset.dp + 8.dp, bottom = 4.dp),
-                                        ) { playerButton() }
+                                                .fillMaxWidth()
+                                                .padding(start = leftInset.dp + 8.dp, end = 8.dp, bottom = 4.dp),
+                                        ) { playerBar() }
                                     }
                                     if (showIcons) {
                                         Column(
@@ -554,9 +550,8 @@ private fun FloatingNavIcon(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CompactPlayerButton(
+private fun CompactMiniPlayer(
     state: LibraryUiState,
     viewModel: MainViewModel,
     onOpen: () -> Unit,
@@ -565,62 +560,61 @@ private fun CompactPlayerButton(
     val progress by viewModel.positionMs.collectAsStateWithLifecycle()
     val duration = state.nowPlaying.durationMs.coerceAtLeast(1L)
     val fraction = (progress.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-    val art = layout.compactPlayerSize.dp
-    val ring = MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
-    Box(
+    val shape = RoundedCornerShape(8.dp)
+    Column(
         Modifier
-            .size(layout.compactPlayerOuter.dp)
-            .semantics { contentDescription = state.nowPlaying.title }
-            .combinedClickable(
-                onClick = onOpen,
-                onLongClick = viewModel::playPause,
-            ),
-        contentAlignment = Alignment.Center,
+            .fillMaxWidth()
+            .height(layout.miniPlayerBarHeight.dp)
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f), shape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.68f))
+            .clickable(onClick = onOpen),
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = 2.dp.toPx()
-            val inset = stroke / 2f
-            drawArc(
-                color = track,
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - stroke, size.height - stroke),
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
-            )
-            drawArc(
-                color = ring,
-                startAngle = -90f,
-                sweepAngle = 360f * fraction,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - stroke, size.height - stroke),
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
-            )
-        }
-        AlbumArt(
-            viewModel.currentTrack(),
-            Modifier.size(art).clip(CircleShape),
-            corner = art / 2,
-            sizeHint = art,
+        LinearProgressIndicator(
+            progress = { fraction },
+            modifier = Modifier.fillMaxWidth().height(2.dp),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
         )
-        Box(
+        Row(
             Modifier
-                .align(Alignment.BottomEnd)
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface)
-                .clickable(onClick = viewModel::playPause),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                if (state.nowPlaying.isPlaying) CadenceIcons.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (state.nowPlaying.isPlaying) "Pause" else "Play",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(12.dp),
+            AlbumArt(
+                viewModel.currentTrack(),
+                Modifier.size(layout.miniPlayerBarArt.dp),
+                corner = 6.dp,
+                sizeHint = layout.miniPlayerBarArt.dp,
             )
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                Text(
+                    state.nowPlaying.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    state.nowPlaying.artist,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            IconButton(
+                onClick = viewModel::playPause,
+                modifier = Modifier.size(if (layout.isCompact) 40.dp else 44.dp),
+            ) {
+                Icon(
+                    if (state.nowPlaying.isPlaying) CadenceIcons.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (state.nowPlaying.isPlaying) "Pause" else "Play",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
     }
 }
