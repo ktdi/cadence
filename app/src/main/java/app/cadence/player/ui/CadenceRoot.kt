@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.LibraryTab
+import app.cadence.player.domain.RepeatMode
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.TrackRow
@@ -589,7 +590,7 @@ private fun CompactMiniPlayer(
                 corner = 6.dp,
                 sizeHint = layout.miniPlayerBarArt.dp,
             )
-            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+            Column(Modifier.weight(1f).padding(horizontal = if (layout.isCompact) 4.dp else 8.dp)) {
                 Text(
                     state.nowPlaying.title,
                     maxLines = 1,
@@ -605,18 +606,77 @@ private fun CompactMiniPlayer(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            IconButton(
+            val queue = state.activeQueue
+            val order = if (queue != null && queue.shuffleEnabled && queue.shuffleOrder.size == queue.trackIds.size) {
+                queue.shuffleOrder
+            } else {
+                queue?.trackIds?.indices?.toList().orEmpty()
+            }
+            val orderPos = order.indexOf(queue?.currentIndex ?: -1)
+            val repeatAll = queue?.repeatMode == RepeatMode.ALL
+            val canPrevious = progress > 3000L || repeatAll || orderPos > 0
+            val canNext = repeatAll || (orderPos >= 0 && orderPos < order.lastIndex)
+            val transport = if (layout.isCompact) 40.dp else 44.dp
+            val glyph = if (layout.isCompact) 22.dp else 24.dp
+            MiniTransportButton(
+                enabled = canPrevious,
+                onClick = viewModel::previous,
+                size = transport,
+            ) {
+                Icon(
+                    CadenceIcons.SkipPrevious,
+                    contentDescription = "Previous",
+                    tint = transportTint(canPrevious),
+                    modifier = Modifier.size(glyph),
+                )
+            }
+            MiniTransportButton(
+                enabled = true,
                 onClick = viewModel::playPause,
-                modifier = Modifier.size(if (layout.isCompact) 40.dp else 44.dp),
+                size = transport,
             ) {
                 Icon(
                     if (state.nowPlaying.isPlaying) CadenceIcons.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (state.nowPlaying.isPlaying) "Pause" else "Play",
                     tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(glyph),
+                )
+            }
+            MiniTransportButton(
+                enabled = canNext,
+                onClick = viewModel::next,
+                size = transport,
+            ) {
+                Icon(
+                    CadenceIcons.SkipNext,
+                    contentDescription = "Next",
+                    tint = transportTint(canNext),
+                    modifier = Modifier.size(glyph),
                 )
             }
         }
     }
+}
+
+@Composable
+private fun transportTint(enabled: Boolean) = if (enabled) {
+    MaterialTheme.colorScheme.onSurface
+} else {
+    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+}
+
+@Composable
+private fun MiniTransportButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    size: androidx.compose.ui.unit.Dp,
+    content: @Composable () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(size),
+    ) { content() }
 }
 
 @Composable
