@@ -42,9 +42,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -52,9 +53,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,7 +84,6 @@ import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.TrackRow
 import app.cadence.player.ui.icons.CadenceIcons
 import app.cadence.player.ui.layout.LocalCadenceLayout
-import kotlinx.coroutines.launch
 
 @Composable
 fun LibraryScreen(
@@ -446,19 +448,17 @@ private fun ArtistGrid(
 ) {
     val layout = LocalCadenceLayout.current
     val names = remember(artists) { artists.map { it.name } }
+    val jumpTargets = remember(names) { ArtistIndex.jumpTargets(names) }
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
-    val scope = rememberCoroutineScope()
     var scrubLetter by remember { mutableStateOf<Char?>(null) }
 
     fun jumpTo(letter: Char) {
-        val index = ArtistIndex.indexForLetter(names, letter) ?: return
-        scope.launch {
-            if (listLayout) {
-                listState.scrollToItem(index)
-            } else {
-                gridState.scrollToItem(index)
-            }
+        val index = jumpTargets[letter] ?: return
+        if (listLayout) {
+            listState.requestScrollToItem(index)
+        } else {
+            gridState.requestScrollToItem(ArtistIndex.gridScrollItemIndex(index, layout.artistGridColumns))
         }
     }
 
@@ -551,10 +551,16 @@ private fun ArtistIndexBar(
 ) {
     val layout = LocalCadenceLayout.current
     val density = LocalDensity.current
-    var heightPx by remember { mutableStateOf(0) }
+    val haptic = LocalHapticFeedback.current
+    var heightPx by remember { mutableIntStateOf(0) }
     val heightDp = with(density) { heightPx.toDp().value }
-    val displayed = remember(heightDp) { ArtistIndex.displayedLetters(heightDp) }
+    val displayed = remember(heightDp) {
+        if (heightDp <= 0f) emptyList() else ArtistIndex.displayedLetters(heightDp)
+    }
     val firstByLetter = remember(names) { ArtistIndex.firstIndexByLetter(names) }
+    val displayedState = rememberUpdatedState(displayed)
+    val onLetterState = rememberUpdatedState(onLetter)
+    val onScrubbingState = rememberUpdatedState(onScrubbing)
     val barWidth = if (layout.isCompact) 20.dp else 24.dp
     val letterSp = if (layout.isCompact) 9.sp else 11.sp
 
@@ -563,15 +569,21 @@ private fun ArtistIndexBar(
             .width(barWidth)
             .fillMaxHeight()
             .onSizeChanged { heightPx = it.height }
-            .pointerInput(names, displayed) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
+                    val letters = displayedState.value
+                    if (letters.isEmpty() || size.height <= 0) return@awaitEachGesture
                     val down = awaitFirstDown()
                     down.consume()
+                    var lastLetter: Char? = null
                     fun jumpAt(y: Float) {
-                        val fraction = if (size.height <= 0) 0f else y / size.height.toFloat()
-                        val letter = ArtistIndex.letterAtOffset(displayed, fraction)
-                        onScrubbing(true, letter)
-                        onLetter(letter)
+                        val fraction = y / size.height.toFloat()
+                        val letter = ArtistIndex.letterAtOffset(letters, fraction)
+                        if (letter == lastLetter) return
+                        lastLetter = letter
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onScrubbingState.value(true, letter)
+                        onLetterState.value(letter)
                     }
                     jumpAt(down.position.y)
                     do {
@@ -580,7 +592,7 @@ private fun ArtistIndexBar(
                         jumpAt(change.position.y)
                         change.consume()
                     } while (event.changes.any { it.pressed })
-                    onScrubbing(false, null)
+                    onScrubbingState.value(false, null)
                 }
             },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -765,14 +777,22 @@ private fun FolderPane(
                         contentPadding = PaddingValues(bottom = 120.dp),
                     ) {
                         items(state.folders, key = { it.path.ifBlank { it.name } }) { folder ->
-                            val tracks = viewModel.tracksForFolderPlayback(folder.path, includeSubfolders = false)
                             val displayName = StorageLabels.displayName(folder.path, folder.name, volumes)
                             FolderRow(
                                 name = displayName,
                                 subtitle = "${folder.trackCount} tracks · ${StorageLabels.displayPath(folder.path, volumes)}",
-                                playEnabled = tracks.isNotEmpty(),
-                                onOpen = { onOpenTracks(displayName, tracks) },
-                                onPlay = { viewModel.playTracks(tracks) },
+                                playEnabled = folder.trackCount > 0,
+                                onOpen = {
+                                    onOpenTracks(
+                                        displayName,
+                                        viewModel.tracksForFolderPlayback(folder.path, includeSubfolders = false),
+                                    )
+                                },
+                                onPlay = {
+                                    viewModel.playTracks(
+                                        viewModel.tracksForFolderPlayback(folder.path, includeSubfolders = false),
+                                    )
+                                },
                             )
                         }
                     }
@@ -782,10 +802,10 @@ private fun FolderPane(
         return
     }
     val tree = state.folderTree
-    val node = findNode(tree, path) ?: tree
-    val nestedTracks = viewModel.tracksInFolder(path)
-    val directTracks = viewModel.tracksDirectlyInFolder(path)
-    val crumbs = StorageLabels.breadcrumbs(path, volumes)
+    val node = remember(tree, path) { findNode(tree, path) ?: tree }
+    val nestedTracks = remember(state.tracks, path) { viewModel.tracksInFolder(path) }
+    val directTracks = remember(state.tracks, path) { viewModel.tracksDirectlyInFolder(path) }
+    val crumbs = remember(path, volumes) { StorageLabels.breadcrumbs(path, volumes) }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(end = 4.dp),
@@ -857,13 +877,16 @@ private fun FolderPane(
                     contentPadding = PaddingValues(bottom = 120.dp),
                 ) {
                     items(children, key = { it.path }) { child ->
-                        val tracks = viewModel.tracksForFolderPlayback(child.path, includeSubfolders = true)
                         FolderRow(
                             name = StorageLabels.displayName(child.path, child.name, volumes),
                             subtitle = "${child.trackCount} tracks",
-                            playEnabled = tracks.isNotEmpty(),
+                            playEnabled = child.trackCount > 0,
                             onOpen = { onPath(child.path) },
-                            onPlay = { viewModel.playTracks(tracks) },
+                            onPlay = {
+                                viewModel.playTracks(
+                                    viewModel.tracksForFolderPlayback(child.path, includeSubfolders = true),
+                                )
+                            },
                         )
                     }
                     itemsIndexed(directTracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
@@ -898,13 +921,13 @@ private fun FolderIndexedList(
 ) {
     val layout = LocalCadenceLayout.current
     val listState = remember(resetKey) { LazyListState() }
-    val scope = rememberCoroutineScope()
+    val jumpTargets = remember(labels) { ArtistIndex.jumpTargets(labels) }
     var scrubLetter by remember { mutableStateOf<Char?>(null) }
     val showBar = FolderIndex.shouldShow(labels)
 
     fun jumpTo(letter: Char) {
-        val index = FolderIndex.indexForLetter(labels, letter) ?: return
-        scope.launch { listState.scrollToItem(index) }
+        val index = jumpTargets[letter] ?: return
+        listState.requestScrollToItem(index)
     }
 
     Box(Modifier.fillMaxSize()) {

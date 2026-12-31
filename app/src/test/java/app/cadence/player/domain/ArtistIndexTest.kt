@@ -47,6 +47,27 @@ class ArtistIndexTest {
     }
 
     @Test
+    fun precomputesJumpTargetsForEveryLetter() {
+        val targets = ArtistIndex.jumpTargets(names)
+        assertThat(targets['A']).isEqualTo(1)
+        assertThat(targets['B']).isEqualTo(3)
+        assertThat(targets['T']).isEqualTo(5)
+        assertThat(targets['#']).isEqualTo(0)
+        assertThat(ArtistIndex.jumpTargets(emptyList())).isEmpty()
+    }
+
+    @Test
+    fun gridJumpsUseTheItemIndexAndReportTheMatchingRow() {
+        val itemIndex = ArtistIndex.indexForLetter(names, 'Q')!!
+        assertThat(itemIndex).isEqualTo(3)
+        assertThat(ArtistIndex.gridScrollItemIndex(itemIndex, columns = 2)).isEqualTo(3)
+        assertThat(ArtistIndex.gridRowForItem(itemIndex, columns = 2)).isEqualTo(1)
+        assertThat(ArtistIndex.gridRowForItem(0, columns = 2)).isEqualTo(0)
+        assertThat(ArtistIndex.gridScrollItemIndex(itemIndex, columns = 2))
+            .isNotEqualTo(ArtistIndex.gridRowForItem(itemIndex, columns = 2))
+    }
+
+    @Test
     fun condensesLettersWhenTheBarIsTooShort() {
         val full = ArtistIndex.displayedLetters(400f)
         assertThat(full.filterNotNull()).containsExactlyElementsIn(ArtistIndex.LETTERS).inOrder()

@@ -37,6 +37,21 @@ object ArtistIndex {
         return names.lastIndex
     }
 
+    fun jumpTargets(names: List<String>): Map<Char, Int> {
+        if (names.isEmpty()) return emptyMap()
+        return LETTERS.associateWith { letter -> indexForLetter(names, letter)!! }
+    }
+
+    fun gridRowForItem(itemIndex: Int, columns: Int): Int {
+        val safeColumns = columns.coerceAtLeast(1)
+        return itemIndex.coerceAtLeast(0) / safeColumns
+    }
+
+    fun gridScrollItemIndex(itemIndex: Int, @Suppress("UNUSED_PARAMETER") columns: Int): Int {
+        // LazyVerticalGrid.scrollToItem uses the item index, not the row index.
+        return itemIndex.coerceAtLeast(0)
+    }
+
     private fun sectionRank(letter: Char): Int = when (letter) {
         '#' -> 0
         in 'A'..'Z' -> letter - 'A' + 1

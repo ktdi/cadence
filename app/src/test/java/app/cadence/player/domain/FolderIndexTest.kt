@@ -43,5 +43,6 @@ class FolderIndexTest {
         assertThat(FolderIndex.indexForLetter(labels, 'M')).isEqualTo(2)
         assertThat(FolderIndex.indexForLetter(labels, 'Z')).isEqualTo(0)
         assertThat(FolderIndex.indexForLetter(labels, '#')).isEqualTo(0)
+        assertThat(ArtistIndex.jumpTargets(labels)['A']).isEqualTo(1)
     }
 }
