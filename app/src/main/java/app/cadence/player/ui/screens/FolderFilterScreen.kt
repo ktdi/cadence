@@ -22,7 +22,9 @@ import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.StorageLabels
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
+import app.cadence.player.ui.layout.LocalBottomChrome
 import app.cadence.player.ui.layout.LocalCadenceLayout
+import app.cadence.player.ui.layout.listBottomClearance
 
 @Composable
 fun FolderFilterScreen(
@@ -67,7 +69,7 @@ fun FolderFilterScreen(
                 contentPadding = PaddingValues(
                     start = layout.listHorizontalPadding.dp,
                     end = layout.listHorizontalPadding.dp,
-                    bottom = layout.floatingNavListClearance.dp,
+                    bottom = listBottomClearance(LocalBottomChrome.current),
                 ),
                 verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 4.dp else 6.dp),
             ) {

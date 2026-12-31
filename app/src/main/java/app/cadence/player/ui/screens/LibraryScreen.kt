@@ -44,7 +44,10 @@ import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,7 +101,9 @@ import app.cadence.player.ui.MainViewModel
 import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.TrackRow
 import app.cadence.player.ui.icons.CadenceIcons
+import app.cadence.player.ui.layout.LocalBottomChrome
 import app.cadence.player.ui.layout.LocalCadenceLayout
+import app.cadence.player.ui.layout.listBottomClearance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -215,12 +220,13 @@ fun LibraryScreen(
         else state.genres.filter { ListSearch.matchesNormalized(appliedQuery, genreKeys[it.name] ?: ListSearch.nameKey(it.name)) }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
         if (showFolderFilters) {
             FolderFilterScreen(state, viewModel) { onShowFolderFilters(false) }
             return
         }
         if (detailTitle != null) {
+            Column(Modifier.fillMaxSize()) {
             FolderPlaybackBar(
                 title = detailTitle.orEmpty(),
                 tracks = detailTracks,
@@ -239,9 +245,14 @@ fun LibraryScreen(
             } else {
                 TrackList(detailTracks, state, viewModel, onEditTags)
             }
+            }
             return
         }
-        Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(hideKeyboardOnScroll)) {
+        val chrome = LocalBottomChrome.current
+        CompositionLocalProvider(
+            LocalBottomChrome provides chrome + layout.inListSearchHeight.dp,
+        ) {
+        Box(Modifier.fillMaxSize().nestedScroll(hideKeyboardOnScroll)) {
             when (selectedTab) {
                 LibraryTab.SONGS -> FilteredList(appliedQuery, visibleTracks.isEmpty() && state.tracks.isNotEmpty()) {
                     TrackList(visibleTracks, state, viewModel, onEditTags)
@@ -307,11 +318,15 @@ fun LibraryScreen(
                 }
             }
         }
+        }
         InListSearchField(
             query = listQuery,
             onQueryChange = { listQuery = it },
             onClear = { clearListQuery() },
             onSearch = { hideKeyboard() },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = chrome),
         )
     }
 }
@@ -322,14 +337,17 @@ private fun InListSearchField(
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
     onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val layout = LocalCadenceLayout.current
     val textColor = MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .height(layout.inListSearchHeight.dp)
-            .padding(horizontal = layout.listHorizontalPadding.dp),
+            .padding(horizontal = layout.listHorizontalPadding.dp)
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.68f)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -397,7 +415,7 @@ private fun ArtistAlbumDetail(
     val layout = LocalCadenceLayout.current
     val sections = remember(tracks) { ArtistAlbumGrouping.sections(tracks) }
     val indexById = remember(tracks) { tracks.mapIndexed { index, track -> track.id to index }.toMap() }
-    LazyColumn(contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
         sections.forEach { section ->
             item(key = "album-${section.albumId}-${section.name}") {
                 Row(
@@ -467,7 +485,7 @@ private fun TrackList(
     onEditTags: (List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
-    LazyColumn(contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
         itemsIndexed(tracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
             TrackRow(
                 track = track,
@@ -497,7 +515,7 @@ private fun AlbumGrid(
 ) {
     val layout = LocalCadenceLayout.current
     if (listLayout) {
-        LazyColumn(contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
             items(albums, key = { it.albumId }, contentType = { "album" }) { album ->
                 LibraryListRow(
                     title = album.name,
@@ -515,7 +533,7 @@ private fun AlbumGrid(
             start = layout.listHorizontalPadding.dp,
             end = layout.listHorizontalPadding.dp,
             top = 8.dp,
-            bottom = layout.floatingNavListClearance.dp,
+            bottom = listBottomClearance(LocalBottomChrome.current),
         ),
         horizontalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
@@ -577,7 +595,7 @@ private fun ArtistGrid(
                 if (listLayout) {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp),
+                        contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current)),
                     ) {
                         itemsIndexed(artists, key = { _, artist -> artist.name }, contentType = { _, _ -> "artist" }) { _, artist ->
                             LibraryListRow(
@@ -597,7 +615,7 @@ private fun ArtistGrid(
                             start = layout.listHorizontalPadding.dp,
                             end = layout.listHorizontalPadding.dp,
                             top = 8.dp,
-                            bottom = layout.floatingNavListClearance.dp,
+                            bottom = listBottomClearance(LocalBottomChrome.current),
                         ),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -741,7 +759,7 @@ private fun GenreGrid(
 ) {
     val layout = LocalCadenceLayout.current
     if (listLayout) {
-        LazyColumn(contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
             itemsIndexed(genres, key = { _, genre -> genre.name }, contentType = { _, _ -> "genre" }) { _, genre ->
                 LibraryListRow(
                     title = genre.name,
@@ -759,7 +777,7 @@ private fun GenreGrid(
             start = layout.listHorizontalPadding.dp,
             end = layout.listHorizontalPadding.dp,
             top = 8.dp,
-            bottom = layout.floatingNavListClearance.dp,
+            bottom = listBottomClearance(LocalBottomChrome.current),
         ),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -896,7 +914,7 @@ private fun FolderPane(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp),
+                        contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current)),
                     ) {
                         items(visibleFolders, key = { it.path.ifBlank { it.name } }) { folder ->
                             val displayName = StorageLabels.displayName(folder.path, folder.name, volumes)
@@ -1010,7 +1028,7 @@ private fun FolderPane(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp),
+                    contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current)),
                 ) {
                     items(visibleChildren, key = { it.path }) { child ->
                         FolderRow(
@@ -1225,7 +1243,7 @@ private fun PlaylistPane(
         EmptyLibraryMessage("No matches")
         return
     }
-    LazyColumn(contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
         if (smartKinds.isNotEmpty()) {
             item {
                 Text(

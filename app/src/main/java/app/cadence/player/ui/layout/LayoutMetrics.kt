@@ -94,6 +94,9 @@ data class CadenceLayoutMetrics(
     val miniPlayerButton: Float
         get() = if (isExtraCompact) 40f else 48f
 
+    val miniPlayerHeight: Float
+        get() = maxOf(miniPlayerArt, miniPlayerButton) + miniPlayerPadding * 2f + 2f
+
     val showMiniPlayerOpenLabel: Boolean get() = density == DensityTier.REGULAR
 
     val topBarHeight: Float

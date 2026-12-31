@@ -22,13 +22,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -41,6 +44,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -50,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -57,19 +62,23 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.TrackRow
+import app.cadence.player.ui.layout.LocalBottomChrome
 import app.cadence.player.ui.layout.LocalCadenceLayout
 import app.cadence.player.ui.layout.ProvideCadenceLayout
+import app.cadence.player.ui.layout.listBottomClearance
 import app.cadence.player.ui.screens.EqualizerScreen
 import app.cadence.player.ui.screens.LibraryScreen
 import app.cadence.player.ui.screens.LyricsScreen
@@ -122,11 +131,12 @@ private fun CadenceRootContent(
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 if (!hasPermission) {
                     Column(
-                        Modifier.padding(layout.screenPadding.dp + 8.dp),
+                        Modifier.padding(layout.screenPadding.dp + 8.dp).statusBarsPadding(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text("Cadence needs access to the music on this device. Everything stays offline.")
@@ -136,8 +146,12 @@ private fun CadenceRootContent(
                     BoxWithConstraints(
                         Modifier
                             .fillMaxSize()
-                            .navigationBarsPadding(),
+                            .statusBarsPadding(),
                     ) {
+                        val availableHeight = maxHeight
+                        val density = LocalDensity.current
+                        val tappableBottom = WindowInsets.tappableElement.getBottom(density)
+                        val bottomPad = if (tappableBottom > 0) with(density) { tappableBottom.toDp() } else 4.dp
                         val visibleTabs = state.settings.libraryTabs.visibleTabs()
                         val tabsOnBottom = if (tab == 0) {
                             layout.libraryTabsOnBottom(maxWidth.value, visibleTabs.size)
@@ -146,99 +160,113 @@ private fun CadenceRootContent(
                         }
                         val overflowTabs = if (tab == 0) visibleTabs.drop(tabsOnBottom) else emptyList()
                         val leftInset = if (overflowTabs.isNotEmpty()) layout.floatingNavButtonSize else 0f
-                        Column(Modifier.fillMaxSize()) {
-                            if (state.selectionMode) {
-                                SelectionActionsBar(
-                                    compact = layout.compactSelectionActions,
-                                    overflow = overflow,
-                                    onOverflowChange = { overflow = it },
-                                    onPlayNext = { viewModel.playNext(viewModel.selectedTracks()) },
-                                    onAddToQueue = { viewModel.addToQueue(viewModel.selectedTracks()) },
-                                    onEditTags = {
-                                        tagTracks = viewModel.selectedTracks()
-                                        overlay = Overlay.TAGS
-                                    },
-                                    onDone = viewModel::clearSelection,
-                                )
-                            }
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(start = leftInset.dp),
-                            ) {
-                                when (tab) {
-                                    0 -> LibraryScreen(
-                                        state = state,
-                                        viewModel = viewModel,
-                                        onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
-                                        showFolderFilters = showFolderFilters,
-                                        onShowFolderFilters = { showFolderFilters = it },
-                                    ) { tracks ->
-                                        tagTracks = tracks
-                                        overlay = Overlay.TAGS
+                        val showIcons = overlay == Overlay.NONE
+                        val playerHeight = if (state.nowPlaying.hasMedia) layout.miniPlayerHeight.dp else 0.dp
+                        val iconBlock = if (showIcons) layout.floatingNavButtonSize.dp + bottomPad else bottomPad
+                        val chrome = playerHeight + iconBlock
+                        CompositionLocalProvider(LocalBottomChrome provides chrome) {
+                            Box(Modifier.fillMaxSize()) {
+                                Column(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .padding(start = leftInset.dp),
+                                ) {
+                                    if (state.selectionMode) {
+                                        SelectionActionsBar(
+                                            compact = layout.compactSelectionActions,
+                                            overflow = overflow,
+                                            onOverflowChange = { overflow = it },
+                                            onPlayNext = { viewModel.playNext(viewModel.selectedTracks()) },
+                                            onAddToQueue = { viewModel.addToQueue(viewModel.selectedTracks()) },
+                                            onEditTags = {
+                                                tagTracks = viewModel.selectedTracks()
+                                                overlay = Overlay.TAGS
+                                            },
+                                            onDone = viewModel::clearSelection,
+                                        )
                                     }
-                                    1 -> SearchPane(
-                                        state = state,
-                                        viewModel = viewModel,
-                                        onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
-                                    ) { tracks ->
-                                        tagTracks = tracks
-                                        overlay = Overlay.TAGS
-                                    }
-                                    3 -> SettingsScreen(
-                                        state = state,
-                                        viewModel = viewModel,
-                                        onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
-                                    )
-                                    else -> LibraryScreen(
-                                        state = state,
-                                        viewModel = viewModel,
-                                        onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
-                                        showFolderFilters = showFolderFilters,
-                                        onShowFolderFilters = { showFolderFilters = it },
-                                    ) { tracks ->
-                                        tagTracks = tracks
-                                        overlay = Overlay.TAGS
+                                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                                        when (tab) {
+                                            0 -> LibraryScreen(
+                                                state = state,
+                                                viewModel = viewModel,
+                                                onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                                showFolderFilters = showFolderFilters,
+                                                onShowFolderFilters = { showFolderFilters = it },
+                                            ) { tracks ->
+                                                tagTracks = tracks
+                                                overlay = Overlay.TAGS
+                                            }
+                                            1 -> SearchPane(
+                                                state = state,
+                                                viewModel = viewModel,
+                                                onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                            ) { tracks ->
+                                                tagTracks = tracks
+                                                overlay = Overlay.TAGS
+                                            }
+                                            3 -> SettingsScreen(
+                                                state = state,
+                                                viewModel = viewModel,
+                                                onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                            )
+                                            else -> LibraryScreen(
+                                                state = state,
+                                                viewModel = viewModel,
+                                                onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                                showFolderFilters = showFolderFilters,
+                                                onShowFolderFilters = { showFolderFilters = it },
+                                            ) { tracks ->
+                                                tagTracks = tracks
+                                                overlay = Overlay.TAGS
+                                            }
+                                        }
                                     }
                                 }
+                                Column(
+                                    Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .padding(start = leftInset.dp),
+                                ) {
+                                    if (state.nowPlaying.hasMedia) {
+                                        MiniPlayer(
+                                            state,
+                                            viewModel,
+                                            onExpand = { overlay = Overlay.NOW_PLAYING },
+                                        )
+                                    }
+                                    if (showIcons) {
+                                        BottomIconRow(
+                                            tab = tab,
+                                            libraryTabs = if (tab == 0) visibleTabs.take(tabsOnBottom) else emptyList(),
+                                            showLibraryChrome = tab == 0,
+                                            selectedLibraryTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab),
+                                            viewModel = viewModel,
+                                            overflowMenu = libraryOverflow,
+                                            onOverflowMenuChange = { libraryOverflow = it },
+                                            onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                            onOpenFolderFilters = { showFolderFilters = true },
+                                            onLibrary = { tab = 0 },
+                                            onSearch = { tab = 1 },
+                                            onQueues = { tab = 2; overlay = Overlay.QUEUES },
+                                            onSettings = { tab = 3 },
+                                            modifier = Modifier.padding(bottom = bottomPad),
+                                        )
+                                    }
+                                }
+                                if (showIcons && overflowTabs.isNotEmpty()) {
+                                    LeftOverflowColumn(
+                                        tabs = overflowTabs,
+                                        selectedLibraryTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab),
+                                        viewModel = viewModel,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(bottom = iconBlock)
+                                            .heightIn(max = (availableHeight - iconBlock).coerceAtLeast(layout.floatingNavButtonSize.dp)),
+                                    )
+                                }
                             }
-                            if (state.nowPlaying.hasMedia) {
-                                MiniPlayer(
-                                    state,
-                                    viewModel,
-                                    onExpand = { overlay = Overlay.NOW_PLAYING },
-                                    modifier = Modifier.padding(start = leftInset.dp),
-                                )
-                            }
-                            if (overlay == Overlay.NONE) {
-                                BottomIconRow(
-                                    tab = tab,
-                                    libraryTabs = if (tab == 0) visibleTabs.take(tabsOnBottom) else emptyList(),
-                                    showLibraryChrome = tab == 0,
-                                    selectedLibraryTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab),
-                                    viewModel = viewModel,
-                                    overflowMenu = libraryOverflow,
-                                    onOverflowMenuChange = { libraryOverflow = it },
-                                    onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
-                                    onOpenFolderFilters = { showFolderFilters = true },
-                                    onLibrary = { tab = 0 },
-                                    onSearch = { tab = 1 },
-                                    onQueues = { tab = 2; overlay = Overlay.QUEUES },
-                                    onSettings = { tab = 3 },
-                                )
-                            }
-                        }
-                        if (overlay == Overlay.NONE && overflowTabs.isNotEmpty()) {
-                            LeftOverflowColumn(
-                                tabs = overflowTabs,
-                                selectedLibraryTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab),
-                                viewModel = viewModel,
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(bottom = layout.floatingNavButtonSize.dp)
-                                    .heightIn(max = (maxHeight - layout.floatingNavButtonSize.dp).coerceAtLeast(layout.floatingNavButtonSize.dp)),
-                            )
                         }
                     }
                 }
@@ -342,11 +370,12 @@ private fun BottomIconRow(
     onSearch: () -> Unit,
     onQueues: () -> Unit,
     onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val layout = LocalCadenceLayout.current
     var pressedLabel by remember { mutableStateOf<String?>(null) }
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .height(layout.floatingNavButtonSize.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -531,7 +560,23 @@ private fun MiniPlayer(
     val layout = LocalCadenceLayout.current
     var dx by remember { mutableFloatStateOf(0f) }
     var dy by remember { mutableFloatStateOf(0f) }
-    Surface(modifier = modifier, tonalElevation = 6.dp, shadowElevation = 8.dp) {
+    val progress by viewModel.positionMs.collectAsStateWithLifecycle()
+    val duration = state.nowPlaying.durationMs.coerceAtLeast(1L)
+    val fraction = (progress.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    Surface(
+        modifier = modifier
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+    ) {
+        Column {
+        LinearProgressIndicator(
+            progress = { fraction },
+            modifier = Modifier.fillMaxWidth().height(2.dp),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+        )
         Row(
             Modifier
                 .fillMaxWidth()
@@ -579,6 +624,7 @@ private fun MiniPlayer(
                 TextButton(onClick = onExpand) { Text("Open") }
             }
         }
+        }
     }
 }
 
@@ -615,7 +661,9 @@ private fun SearchPane(
         }
         val songs = state.searchResults.songs
         androidx.compose.foundation.lazy.LazyColumn(
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = layout.floatingNavListClearance.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                bottom = listBottomClearance(LocalBottomChrome.current),
+            ),
         ) {
             items(songs.size, key = { songs[it].id }, contentType = { "track" }) { index ->
                 val track = songs[index]

@@ -47,7 +47,9 @@ import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.ThemeMode
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
+import app.cadence.player.ui.layout.LocalBottomChrome
 import app.cadence.player.ui.layout.LocalCadenceLayout
+import app.cadence.player.ui.layout.listBottomClearance
 import app.cadence.player.ui.theme.AccentChoices
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -72,7 +74,7 @@ fun SettingsScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(layout.screenPadding.dp)
-            .padding(bottom = layout.floatingNavListClearance.dp),
+            .padding(bottom = listBottomClearance(LocalBottomChrome.current)),
         verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 10.dp else 14.dp),
     ) {
         Text("Appearance", style = MaterialTheme.typography.titleLarge)

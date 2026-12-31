@@ -37,6 +37,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+        }
         if (!PermissionHelper.hasAudioPermission(this) || !PermissionHelper.hasNotificationPermission(this)) {
             permissionLauncher.launch(PermissionHelper.requiredRuntimePermissions())
         } else {
