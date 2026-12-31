@@ -56,6 +56,7 @@ import app.cadence.player.ui.theme.AccentChoices
 fun SettingsScreen(
     state: LibraryUiState,
     viewModel: MainViewModel,
+    onExportQueue: () -> Unit = {},
 ) {
     val backupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let(viewModel::exportBackup)
@@ -152,6 +153,7 @@ fun SettingsScreen(
         Text("Playlists & backup", style = MaterialTheme.typography.titleLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { m3uImport.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "*/*")) }) { Text("Import M3U / M3U8") }
+            TextButton(onClick = onExportQueue) { Text("Export queue") }
             TextButton(onClick = { backupExport.launch("cadence-backup.json") }) { Text("Export backup") }
             TextButton(onClick = { backupImport.launch(arrayOf("application/json", "*/*")) }) { Text("Restore backup") }
         }

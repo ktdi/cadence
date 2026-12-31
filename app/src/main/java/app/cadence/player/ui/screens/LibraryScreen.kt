@@ -22,7 +22,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +69,7 @@ import app.cadence.player.ui.layout.LocalCadenceLayout
 fun LibraryScreen(
     state: LibraryUiState,
     viewModel: MainViewModel,
+    onExportQueue: () -> Unit = {},
     onEditTags: (List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
@@ -76,6 +80,7 @@ fun LibraryScreen(
     var detailTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var detailGroupedByAlbum by remember { mutableStateOf(false) }
     var folderPath by remember { mutableStateOf("") }
+    var overflow by remember { mutableStateOf(false) }
     val treeMode = state.settings.folderBrowseMode == FolderBrowseMode.TREE
     BackHandler(enabled = detailTitle != null || (selectedTab == LibraryTab.FOLDERS && treeMode && folderPath.isNotBlank())) {
         if (detailTitle != null) {
@@ -108,25 +113,42 @@ fun LibraryScreen(
             }
             return
         }
-        ScrollableTabRow(
-            selectedTabIndex = selectedIndex,
-            edgePadding = layout.tabEdgePadding.dp,
-            modifier = Modifier.height(layout.libraryTabRowHeight.dp),
+        Row(
+            Modifier.fillMaxWidth().height(layout.libraryTabRowHeight.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            visibleTabs.forEach { libraryTab ->
-                Tab(
-                    selected = selectedTab == libraryTab,
-                    onClick = { viewModel.selectLibraryTab(libraryTab) },
-                    modifier = Modifier.height(layout.libraryTabRowHeight.dp),
-                    text = {
-                        Text(
-                            libraryTab.label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = if (layout.isCompact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                        )
-                    },
-                )
+            ScrollableTabRow(
+                selectedTabIndex = selectedIndex,
+                edgePadding = layout.tabEdgePadding.dp,
+                modifier = Modifier.weight(1f).height(layout.libraryTabRowHeight.dp),
+            ) {
+                visibleTabs.forEach { libraryTab ->
+                    Tab(
+                        selected = selectedTab == libraryTab,
+                        onClick = { viewModel.selectLibraryTab(libraryTab) },
+                        modifier = Modifier.height(layout.libraryTabRowHeight.dp),
+                        text = {
+                            Text(
+                                libraryTab.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = if (layout.isCompact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                            )
+                        },
+                    )
+                }
+            }
+            IconButton(
+                onClick = { overflow = true },
+                modifier = Modifier.size(layout.libraryTabRowHeight.dp),
+            ) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = "Library actions")
+            }
+            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                DropdownMenuItem(text = { Text("Export queue") }, onClick = {
+                    overflow = false
+                    onExportQueue()
+                })
             }
         }
         when (selectedTab) {

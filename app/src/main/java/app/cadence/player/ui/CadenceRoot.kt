@@ -40,7 +40,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -109,65 +108,6 @@ private fun CadenceRootContent(
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
-            topBar = {
-                TopAppBar(
-                    expandedHeight = layout.topBarHeight.dp,
-                    title = {
-                        Text(
-                            "Cadence",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = if (layout.isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                        )
-                    },
-                    actions = {
-                        if (state.selectionMode && layout.compactSelectionActions) {
-                            IconButton(onClick = { overflow = true }) {
-                                Icon(Icons.Rounded.MoreVert, contentDescription = "Selection actions")
-                            }
-                            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                                DropdownMenuItem(text = { Text("Play next") }, onClick = {
-                                    overflow = false
-                                    viewModel.playNext(viewModel.selectedTracks())
-                                })
-                                DropdownMenuItem(text = { Text("Add to queue") }, onClick = {
-                                    overflow = false
-                                    viewModel.addToQueue(viewModel.selectedTracks())
-                                })
-                                DropdownMenuItem(text = { Text("Edit tags") }, onClick = {
-                                    overflow = false
-                                    tagTracks = viewModel.selectedTracks()
-                                    overlay = Overlay.TAGS
-                                })
-                                DropdownMenuItem(text = { Text("Done") }, onClick = {
-                                    overflow = false
-                                    viewModel.clearSelection()
-                                })
-                            }
-                        } else if (state.selectionMode) {
-                            TextButton(onClick = { viewModel.playNext(viewModel.selectedTracks()) }) { Text("Next") }
-                            TextButton(onClick = { viewModel.addToQueue(viewModel.selectedTracks()) }) { Text("Queue") }
-                            TextButton(onClick = {
-                                tagTracks = viewModel.selectedTracks()
-                                overlay = Overlay.TAGS
-                            }) { Text("Tags") }
-                            TextButton(onClick = viewModel::clearSelection) { Text("Done") }
-                        } else if (layout.isCompact) {
-                            IconButton(onClick = { overflow = true }) {
-                                Icon(Icons.Rounded.MoreVert, contentDescription = "More")
-                            }
-                            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                                DropdownMenuItem(text = { Text("Export queue") }, onClick = {
-                                    overflow = false
-                                    exportM3u.launch("cadence-queue.m3u8")
-                                })
-                            }
-                        } else {
-                            TextButton(onClick = { exportM3u.launch("cadence-queue.m3u8") }) { Text("Export") }
-                        }
-                    },
-                )
-            },
             bottomBar = {
                 Column {
                     if (state.nowPlaying.hasMedia) {
@@ -193,19 +133,53 @@ private fun CadenceRootContent(
                         Button(onClick = onRequestPermission, modifier = Modifier.padding(top = 16.dp)) { Text("Grant access") }
                     }
                 } else {
-                    when (tab) {
-                        0 -> LibraryScreen(state, viewModel) { tracks ->
-                            tagTracks = tracks
-                            overlay = Overlay.TAGS
+                    Column(Modifier.fillMaxSize()) {
+                        if (state.selectionMode) {
+                            SelectionActionsBar(
+                                compact = layout.compactSelectionActions,
+                                overflow = overflow,
+                                onOverflowChange = { overflow = it },
+                                onPlayNext = { viewModel.playNext(viewModel.selectedTracks()) },
+                                onAddToQueue = { viewModel.addToQueue(viewModel.selectedTracks()) },
+                                onEditTags = {
+                                    tagTracks = viewModel.selectedTracks()
+                                    overlay = Overlay.TAGS
+                                },
+                                onDone = viewModel::clearSelection,
+                            )
                         }
-                        1 -> SearchPane(state, viewModel) { tracks ->
-                            tagTracks = tracks
-                            overlay = Overlay.TAGS
-                        }
-                        3 -> SettingsScreen(state, viewModel)
-                        else -> LibraryScreen(state, viewModel) { tracks ->
-                            tagTracks = tracks
-                            overlay = Overlay.TAGS
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            when (tab) {
+                                0 -> LibraryScreen(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                ) { tracks ->
+                                    tagTracks = tracks
+                                    overlay = Overlay.TAGS
+                                }
+                                1 -> SearchPane(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                ) { tracks ->
+                                    tagTracks = tracks
+                                    overlay = Overlay.TAGS
+                                }
+                                3 -> SettingsScreen(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                )
+                                else -> LibraryScreen(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                ) { tracks ->
+                                    tagTracks = tracks
+                                    overlay = Overlay.TAGS
+                                }
+                            }
                         }
                     }
                 }
@@ -233,6 +207,63 @@ private fun CadenceRootContent(
         if (overlay == Overlay.QUEUES) QueuesScreen(state, viewModel) { overlay = Overlay.NONE; tab = 0 }
         if (overlay == Overlay.EQ) EqualizerScreen(state, viewModel) { overlay = Overlay.NOW_PLAYING }
         if (overlay == Overlay.TAGS) TagEditorScreen(tagTracks, viewModel) { overlay = Overlay.NONE }
+    }
+}
+
+@Composable
+private fun SelectionActionsBar(
+    compact: Boolean,
+    overflow: Boolean,
+    onOverflowChange: (Boolean) -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onEditTags: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(layout.libraryTabRowHeight.dp)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            "Selected",
+            modifier = Modifier.padding(start = 8.dp),
+            style = MaterialTheme.typography.labelLarge,
+        )
+        if (compact) {
+            IconButton(onClick = { onOverflowChange(true) }) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = "Selection actions")
+            }
+            DropdownMenu(expanded = overflow, onDismissRequest = { onOverflowChange(false) }) {
+                DropdownMenuItem(text = { Text("Play next") }, onClick = {
+                    onOverflowChange(false)
+                    onPlayNext()
+                })
+                DropdownMenuItem(text = { Text("Add to queue") }, onClick = {
+                    onOverflowChange(false)
+                    onAddToQueue()
+                })
+                DropdownMenuItem(text = { Text("Edit tags") }, onClick = {
+                    onOverflowChange(false)
+                    onEditTags()
+                })
+                DropdownMenuItem(text = { Text("Done") }, onClick = {
+                    onOverflowChange(false)
+                    onDone()
+                })
+            }
+        } else {
+            Row {
+                TextButton(onClick = onPlayNext) { Text("Next") }
+                TextButton(onClick = onAddToQueue) { Text("Queue") }
+                TextButton(onClick = onEditTags) { Text("Tags") }
+                TextButton(onClick = onDone) { Text("Done") }
+            }
+        }
     }
 }
 
@@ -352,17 +383,33 @@ private fun MiniPlayer(state: LibraryUiState, viewModel: MainViewModel, onExpand
 private fun SearchPane(
     state: LibraryUiState,
     viewModel: MainViewModel,
+    onExportQueue: () -> Unit,
     onEditTags: (List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
+    var overflow by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = state.searchQuery,
-            onValueChange = viewModel::setSearch,
-            modifier = Modifier.fillMaxWidth().padding(layout.screenPadding.dp),
-            label = { Text(layout.searchLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            singleLine = true,
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = viewModel::setSearch,
+                modifier = Modifier.weight(1f).padding(layout.screenPadding.dp),
+                label = { Text(layout.searchLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                singleLine = true,
+            )
+            IconButton(onClick = { overflow = true }) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = "Search actions")
+            }
+            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                DropdownMenuItem(text = { Text("Export queue") }, onClick = {
+                    overflow = false
+                    onExportQueue()
+                })
+            }
+        }
         val songs = state.searchResults.songs
         androidx.compose.foundation.lazy.LazyColumn {
             items(songs.size, key = { songs[it].id }, contentType = { "track" }) { index ->
