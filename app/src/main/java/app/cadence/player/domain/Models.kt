@@ -10,6 +10,8 @@ enum class FolderBrowseMode { FLAT, TREE }
 
 enum class LibraryBrowseLayout { GRID, LIST }
 
+enum class LibraryTabPosition { TOP, BOTTOM }
+
 data class Track(
     val id: Long,
     val uri: String,

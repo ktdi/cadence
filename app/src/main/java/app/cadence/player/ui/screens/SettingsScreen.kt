@@ -44,6 +44,7 @@ import app.cadence.player.domain.HeadsetAction
 import app.cadence.player.domain.LibraryBrowseLayout
 import app.cadence.player.domain.LibraryBrowseLayouts
 import app.cadence.player.domain.LibraryTab
+import app.cadence.player.domain.LibraryTabPosition
 import app.cadence.player.domain.StorageLabels
 import app.cadence.player.domain.ThemeMode
 import app.cadence.player.ui.LibraryUiState
@@ -95,6 +96,7 @@ fun SettingsScreen(
         }
         Text("Library", style = MaterialTheme.typography.titleLarge)
         LibraryTabsSettings(state, viewModel)
+        LibraryTabPositionSettings(state, viewModel)
         LibraryLayoutSettings(state, viewModel)
         Text("Minimum duration ${(state.settings.minDurationMs / 1000)}s")
         Slider(
@@ -159,6 +161,34 @@ fun SettingsScreen(
         }
         Text("Cadence is fully offline. No internet permission is requested.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
         Spacer(Modifier.padding(bottom = 96.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryTabPositionSettings(
+    state: LibraryUiState,
+    viewModel: MainViewModel,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Library tabs position", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Show Songs, Folders, Albums, Artists, Album artists, Genres, and Playlists at the top or just above the mini-player.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FilterChip(
+                selected = state.settings.libraryTabPosition == LibraryTabPosition.TOP,
+                onClick = { viewModel.updateSettings { it.copy(libraryTabPosition = LibraryTabPosition.TOP) } },
+                label = { Text("Top") },
+            )
+            FilterChip(
+                selected = state.settings.libraryTabPosition == LibraryTabPosition.BOTTOM,
+                onClick = { viewModel.updateSettings { it.copy(libraryTabPosition = LibraryTabPosition.BOTTOM) } },
+                label = { Text("Bottom") },
+            )
+        }
     }
 }
 

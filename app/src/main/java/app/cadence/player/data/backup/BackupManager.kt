@@ -14,6 +14,7 @@ import app.cadence.player.data.prefs.CadenceSettings
 import app.cadence.player.data.prefs.UserPreferences
 import app.cadence.player.domain.LibraryBrowseLayouts
 import app.cadence.player.domain.LibraryTabLayout
+import app.cadence.player.domain.LibraryTabPositionSetting
 import app.cadence.player.domain.RepeatMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -237,6 +238,7 @@ object SettingsBackupCodec {
             .put("artistBrowseLayout", settings.libraryBrowseLayouts.artists.name)
             .put("albumArtistBrowseLayout", settings.libraryBrowseLayouts.albumArtists.name)
             .put("genreBrowseLayout", settings.libraryBrowseLayouts.genres.name)
+            .put("libraryTabPosition", settings.libraryTabPosition.name)
     }
 
     fun apply(current: CadenceSettings, obj: JSONObject): CadenceSettings {
@@ -268,6 +270,11 @@ object SettingsBackupCodec {
                 hasArtists = obj.has("artistBrowseLayout"),
                 hasAlbumArtists = obj.has("albumArtistBrowseLayout"),
                 hasGenres = obj.has("genreBrowseLayout"),
+            ),
+            libraryTabPosition = LibraryTabPositionSetting.restore(
+                current = current.libraryTabPosition,
+                raw = obj.optString("libraryTabPosition").takeIf { obj.has("libraryTabPosition") },
+                present = obj.has("libraryTabPosition"),
             ),
         )
     }

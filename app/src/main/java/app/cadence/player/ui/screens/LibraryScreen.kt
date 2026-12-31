@@ -56,6 +56,7 @@ import app.cadence.player.domain.FolderPaths
 import app.cadence.player.domain.GenreGroup
 import app.cadence.player.domain.LibraryBrowseLayout
 import app.cadence.player.domain.LibraryTab
+import app.cadence.player.domain.LibraryTabPosition
 import app.cadence.player.domain.StorageLabels
 import app.cadence.player.domain.SmartPlaylistKind
 import app.cadence.player.domain.Track
@@ -113,95 +114,133 @@ fun LibraryScreen(
             }
             return
         }
-        Row(
-            Modifier.fillMaxWidth().height(layout.libraryTabRowHeight.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ScrollableTabRow(
-                selectedTabIndex = selectedIndex,
-                edgePadding = layout.tabEdgePadding.dp,
-                modifier = Modifier.weight(1f).height(layout.libraryTabRowHeight.dp),
-            ) {
-                visibleTabs.forEach { libraryTab ->
-                    Tab(
-                        selected = selectedTab == libraryTab,
-                        onClick = { viewModel.selectLibraryTab(libraryTab) },
-                        modifier = Modifier.height(layout.libraryTabRowHeight.dp),
-                        text = {
-                            Text(
-                                libraryTab.label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = if (layout.isCompact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                            )
-                        },
-                    )
-                }
-            }
-            IconButton(
-                onClick = { overflow = true },
-                modifier = Modifier.size(layout.libraryTabRowHeight.dp),
-            ) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "Library actions")
-            }
-            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                DropdownMenuItem(text = { Text("Export queue") }, onClick = {
-                    overflow = false
-                    onExportQueue()
-                })
-            }
+        val tabsAtBottom = state.settings.libraryTabPosition == LibraryTabPosition.BOTTOM
+        if (!tabsAtBottom) {
+            LibraryTabBar(
+                visibleTabs = visibleTabs,
+                selectedTab = selectedTab,
+                selectedIndex = selectedIndex,
+                overflow = overflow,
+                onOverflowChange = { overflow = it },
+                onSelect = viewModel::selectLibraryTab,
+                onExportQueue = onExportQueue,
+            )
         }
-        when (selectedTab) {
-            LibraryTab.SONGS -> TrackList(state.tracks, state, viewModel, onEditTags)
-            LibraryTab.FOLDERS -> FolderPane(
-                state = state,
-                viewModel = viewModel,
-                path = folderPath,
-                onPath = { folderPath = it },
-                onEditTags = onEditTags,
-                onOpenTracks = { title, tracks ->
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (selectedTab) {
+                LibraryTab.SONGS -> TrackList(state.tracks, state, viewModel, onEditTags)
+                LibraryTab.FOLDERS -> FolderPane(
+                    state = state,
+                    viewModel = viewModel,
+                    path = folderPath,
+                    onPath = { folderPath = it },
+                    onEditTags = onEditTags,
+                    onOpenTracks = { title, tracks ->
+                        detailTitle = title
+                        detailTracks = tracks
+                        detailGroupedByAlbum = false
+                    },
+                )
+                LibraryTab.ALBUMS -> AlbumGrid(
+                    albums = state.albums,
+                    listLayout = state.settings.libraryBrowseLayouts.albums == LibraryBrowseLayout.LIST,
+                ) { album ->
+                    detailTitle = album.name
+                    detailTracks = viewModel.tracksInAlbum(album.albumId)
+                    detailGroupedByAlbum = false
+                }
+                LibraryTab.ARTISTS -> ArtistGrid(
+                    artists = state.artists,
+                    listLayout = state.settings.libraryBrowseLayouts.artists == LibraryBrowseLayout.LIST,
+                ) { artist ->
+                    detailTitle = artist.name
+                    detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByArtist(artist.name))
+                    detailGroupedByAlbum = true
+                }
+                LibraryTab.ALBUM_ARTISTS -> ArtistGrid(
+                    artists = state.albumArtists,
+                    listLayout = state.settings.libraryBrowseLayouts.albumArtists == LibraryBrowseLayout.LIST,
+                ) { artist ->
+                    detailTitle = artist.name
+                    detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByAlbumArtist(artist.name))
+                    detailGroupedByAlbum = true
+                }
+                LibraryTab.GENRES -> GenreGrid(
+                    genres = state.genres,
+                    listLayout = state.settings.libraryBrowseLayouts.genres == LibraryBrowseLayout.LIST,
+                ) { genre ->
+                    detailTitle = genre.name
+                    detailTracks = viewModel.tracksByGenre(genre.name)
+                    detailGroupedByAlbum = false
+                }
+                LibraryTab.PLAYLISTS -> PlaylistPane(state, viewModel) { title, tracks ->
                     detailTitle = title
                     detailTracks = tracks
                     detailGroupedByAlbum = false
-                },
+                }
+            }
+        }
+        if (tabsAtBottom) {
+            LibraryTabBar(
+                visibleTabs = visibleTabs,
+                selectedTab = selectedTab,
+                selectedIndex = selectedIndex,
+                overflow = overflow,
+                onOverflowChange = { overflow = it },
+                onSelect = viewModel::selectLibraryTab,
+                onExportQueue = onExportQueue,
             )
-            LibraryTab.ALBUMS -> AlbumGrid(
-                albums = state.albums,
-                listLayout = state.settings.libraryBrowseLayouts.albums == LibraryBrowseLayout.LIST,
-            ) { album ->
-                detailTitle = album.name
-                detailTracks = viewModel.tracksInAlbum(album.albumId)
-                detailGroupedByAlbum = false
+        }
+    }
+}
+
+@Composable
+private fun LibraryTabBar(
+    visibleTabs: List<LibraryTab>,
+    selectedTab: LibraryTab,
+    selectedIndex: Int,
+    overflow: Boolean,
+    onOverflowChange: (Boolean) -> Unit,
+    onSelect: (LibraryTab) -> Unit,
+    onExportQueue: () -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    Row(
+        Modifier.fillMaxWidth().height(layout.libraryTabRowHeight.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ScrollableTabRow(
+            selectedTabIndex = selectedIndex,
+            edgePadding = layout.tabEdgePadding.dp,
+            modifier = Modifier.weight(1f).height(layout.libraryTabRowHeight.dp),
+        ) {
+            visibleTabs.forEach { libraryTab ->
+                Tab(
+                    selected = selectedTab == libraryTab,
+                    onClick = { onSelect(libraryTab) },
+                    modifier = Modifier.height(layout.libraryTabRowHeight.dp),
+                    text = {
+                        Text(
+                            libraryTab.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = if (layout.isCompact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                        )
+                    },
+                )
             }
-            LibraryTab.ARTISTS -> ArtistGrid(
-                artists = state.artists,
-                listLayout = state.settings.libraryBrowseLayouts.artists == LibraryBrowseLayout.LIST,
-            ) { artist ->
-                detailTitle = artist.name
-                detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByArtist(artist.name))
-                detailGroupedByAlbum = true
-            }
-            LibraryTab.ALBUM_ARTISTS -> ArtistGrid(
-                artists = state.albumArtists,
-                listLayout = state.settings.libraryBrowseLayouts.albumArtists == LibraryBrowseLayout.LIST,
-            ) { artist ->
-                detailTitle = artist.name
-                detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByAlbumArtist(artist.name))
-                detailGroupedByAlbum = true
-            }
-            LibraryTab.GENRES -> GenreGrid(
-                genres = state.genres,
-                listLayout = state.settings.libraryBrowseLayouts.genres == LibraryBrowseLayout.LIST,
-            ) { genre ->
-                detailTitle = genre.name
-                detailTracks = viewModel.tracksByGenre(genre.name)
-                detailGroupedByAlbum = false
-            }
-            LibraryTab.PLAYLISTS -> PlaylistPane(state, viewModel) { title, tracks ->
-                detailTitle = title
-                detailTracks = tracks
-                detailGroupedByAlbum = false
-            }
+        }
+        IconButton(
+            onClick = { onOverflowChange(true) },
+            modifier = Modifier.size(layout.libraryTabRowHeight.dp),
+        ) {
+            Icon(Icons.Rounded.MoreVert, contentDescription = "Library actions")
+        }
+        DropdownMenu(expanded = overflow, onDismissRequest = { onOverflowChange(false) }) {
+            DropdownMenuItem(text = { Text("Export queue") }, onClick = {
+                onOverflowChange(false)
+                onExportQueue()
+            })
         }
     }
 }

@@ -15,6 +15,8 @@ import app.cadence.player.domain.HeadsetAction
 import app.cadence.player.domain.LibraryBrowseLayouts
 import app.cadence.player.domain.LibraryTabCodec
 import app.cadence.player.domain.LibraryTabLayout
+import app.cadence.player.domain.LibraryTabPosition
+import app.cadence.player.domain.LibraryTabPositionSetting
 import app.cadence.player.domain.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -46,6 +48,7 @@ data class CadenceSettings(
     val activeQueueId: Long = -1L,
     val libraryTabs: LibraryTabLayout = LibraryTabLayout(),
     val libraryBrowseLayouts: LibraryBrowseLayouts = LibraryBrowseLayouts(),
+    val libraryTabPosition: LibraryTabPosition = LibraryTabPosition.TOP,
 )
 
 class UserPreferences(private val context: Context) {
@@ -78,6 +81,7 @@ class UserPreferences(private val context: Context) {
         val artistBrowseLayout = stringPreferencesKey("artist_browse_layout")
         val albumArtistBrowseLayout = stringPreferencesKey("album_artist_browse_layout")
         val genreBrowseLayout = stringPreferencesKey("genre_browse_layout")
+        val libraryTabPosition = stringPreferencesKey("library_tab_position")
     }
 
     val settings: Flow<CadenceSettings> = context.dataStore.data.map { prefs -> prefs.toSettings() }
@@ -115,6 +119,7 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.artistBrowseLayout] = next.libraryBrowseLayouts.artists.name
             prefs[Keys.albumArtistBrowseLayout] = next.libraryBrowseLayouts.albumArtists.name
             prefs[Keys.genreBrowseLayout] = next.libraryBrowseLayouts.genres.name
+            prefs[Keys.libraryTabPosition] = next.libraryTabPosition.name
         }
     }
 
@@ -149,6 +154,7 @@ class UserPreferences(private val context: Context) {
             albumArtists = this[Keys.albumArtistBrowseLayout],
             genres = this[Keys.genreBrowseLayout],
         ),
+        libraryTabPosition = LibraryTabPositionSetting.parse(this[Keys.libraryTabPosition]),
     )
 
     private fun String?.toHeadset(default: HeadsetAction): HeadsetAction =
