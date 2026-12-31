@@ -146,9 +146,13 @@ data class CadenceLayoutMetrics(
     val floatingNavListClearance: Float
         get() = 16f
 
-    fun libraryTabColumnSpacing(availableHeightDp: Float, tabCount: Int): Float {
-        val needed = floatingNavButtonSize * (tabCount + 1) + floatingNavSpacing * tabCount
-        return if (needed <= availableHeightDp) floatingNavSpacing else 0f
+    fun bottomIconCapacity(availableWidthDp: Float): Int =
+        (availableWidthDp / floatingNavButtonSize).toInt().coerceAtLeast(0)
+
+    fun libraryTabsOnBottom(availableWidthDp: Float, tabCount: Int, dividerDp: Float = 8f): Int {
+        val reserved = floatingNavButtonSize * 5f + dividerDp // destinations + more
+        val remaining = (availableWidthDp - reserved).coerceAtLeast(0f)
+        return minOf(tabCount, (remaining / floatingNavButtonSize).toInt().coerceAtLeast(0))
     }
 
     val navBarIconSize: Float

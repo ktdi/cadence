@@ -21,11 +21,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -130,12 +133,20 @@ private fun CadenceRootContent(
                         Button(onClick = onRequestPermission, modifier = Modifier.padding(top = 16.dp)) { Text("Grant access") }
                     }
                 } else {
-                    Row(
+                    BoxWithConstraints(
                         Modifier
                             .fillMaxSize()
                             .navigationBarsPadding(),
                     ) {
-                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                        val visibleTabs = state.settings.libraryTabs.visibleTabs()
+                        val tabsOnBottom = if (tab == 0) {
+                            layout.libraryTabsOnBottom(maxWidth.value, visibleTabs.size)
+                        } else {
+                            0
+                        }
+                        val overflowTabs = if (tab == 0) visibleTabs.drop(tabsOnBottom) else emptyList()
+                        val leftInset = if (overflowTabs.isNotEmpty()) layout.floatingNavButtonSize else 0f
+                        Column(Modifier.fillMaxSize()) {
                             if (state.selectionMode) {
                                 SelectionActionsBar(
                                     compact = layout.compactSelectionActions,
@@ -150,7 +161,12 @@ private fun CadenceRootContent(
                                     onDone = viewModel::clearSelection,
                                 )
                             }
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(start = leftInset.dp),
+                            ) {
                                 when (tab) {
                                     0 -> LibraryScreen(
                                         state = state,
@@ -188,26 +204,40 @@ private fun CadenceRootContent(
                                 }
                             }
                             if (state.nowPlaying.hasMedia) {
-                                MiniPlayer(state, viewModel, onExpand = { overlay = Overlay.NOW_PLAYING })
-                            }
-                        }
-                        if (overlay == Overlay.NONE) {
-                            if (tab == 0) {
-                                LibraryTabIconColumn(
-                                    state = state,
-                                    viewModel = viewModel,
-                                    overflow = libraryOverflow,
-                                    onOverflowChange = { libraryOverflow = it },
-                                    onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
-                                    onOpenFolderFilters = { showFolderFilters = true },
+                                MiniPlayer(
+                                    state,
+                                    viewModel,
+                                    onExpand = { overlay = Overlay.NOW_PLAYING },
+                                    modifier = Modifier.padding(start = leftInset.dp),
                                 )
                             }
-                            FloatingNavigationRail(
-                                selected = tab,
-                                onLibrary = { tab = 0 },
-                                onSearch = { tab = 1 },
-                                onQueues = { tab = 2; overlay = Overlay.QUEUES },
-                                onSettings = { tab = 3 },
+                            if (overlay == Overlay.NONE) {
+                                BottomIconRow(
+                                    tab = tab,
+                                    libraryTabs = if (tab == 0) visibleTabs.take(tabsOnBottom) else emptyList(),
+                                    showLibraryChrome = tab == 0,
+                                    selectedLibraryTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab),
+                                    viewModel = viewModel,
+                                    overflowMenu = libraryOverflow,
+                                    onOverflowMenuChange = { libraryOverflow = it },
+                                    onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                    onOpenFolderFilters = { showFolderFilters = true },
+                                    onLibrary = { tab = 0 },
+                                    onSearch = { tab = 1 },
+                                    onQueues = { tab = 2; overlay = Overlay.QUEUES },
+                                    onSettings = { tab = 3 },
+                                )
+                            }
+                        }
+                        if (overlay == Overlay.NONE && overflowTabs.isNotEmpty()) {
+                            LeftOverflowColumn(
+                                tabs = overflowTabs,
+                                selectedLibraryTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab),
+                                viewModel = viewModel,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(bottom = layout.floatingNavButtonSize.dp)
+                                    .heightIn(max = (maxHeight - layout.floatingNavButtonSize.dp).coerceAtLeast(layout.floatingNavButtonSize.dp)),
                             )
                         }
                     }
@@ -296,96 +326,141 @@ private fun SelectionActionsBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FloatingNavigationRail(
-    selected: Int,
+private fun BottomIconRow(
+    tab: Int,
+    libraryTabs: List<LibraryTab>,
+    showLibraryChrome: Boolean,
+    selectedLibraryTab: LibraryTab,
+    viewModel: MainViewModel,
+    overflowMenu: Boolean,
+    onOverflowMenuChange: (Boolean) -> Unit,
+    onExportQueue: () -> Unit,
+    onOpenFolderFilters: () -> Unit,
     onLibrary: () -> Unit,
     onSearch: () -> Unit,
     onQueues: () -> Unit,
     onSettings: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val layout = LocalCadenceLayout.current
-    Column(
-        modifier = modifier
-            .width(layout.floatingNavButtonSize.dp)
-            .fillMaxHeight(),
-        verticalArrangement = Arrangement.spacedBy(layout.floatingNavSpacing.dp, Alignment.Bottom),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        FloatingNavIcon(selected == 0, "Library", CadenceIcons.LibraryMusic, onLibrary)
-        FloatingNavIcon(selected == 1, "Search", Icons.Rounded.Search, onSearch)
-        FloatingNavIcon(selected == 2, "Queues", CadenceIcons.QueueMusic, onQueues)
-        FloatingNavIcon(selected == 3, "Settings", Icons.Rounded.Settings, onSettings)
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun LibraryTabIconColumn(
-    state: LibraryUiState,
-    viewModel: MainViewModel,
-    overflow: Boolean,
-    onOverflowChange: (Boolean) -> Unit,
-    onExportQueue: () -> Unit,
-    onOpenFolderFilters: () -> Unit,
-) {
-    val layout = LocalCadenceLayout.current
-    val visibleTabs = state.settings.libraryTabs.visibleTabs()
-    val selectedTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab)
-    val spacing = layout.libraryTabColumnSpacing(layout.heightDp, visibleTabs.size)
-    var pressedTab by remember { mutableStateOf<LibraryTab?>(null) }
-    Box(
+    var pressedLabel by remember { mutableStateOf<String?>(null) }
+    Row(
         Modifier
-            .width(layout.floatingNavButtonSize.dp)
-            .fillMaxHeight(),
+            .fillMaxWidth()
+            .height(layout.floatingNavButtonSize.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(spacing.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        libraryTabs.forEach { libraryTab ->
+            NamedIcon(
+                selected = selectedLibraryTab == libraryTab,
+                label = libraryTab.label,
+                icon = libraryTabIcon(libraryTab),
+                pressedLabel = pressedLabel,
+                onPressedLabel = { pressedLabel = it },
+                onClick = { viewModel.selectLibraryTab(libraryTab) },
+            )
+        }
+        if (showLibraryChrome) {
+            Box(
+                Modifier
+                    .width(8.dp)
+                    .height(18.dp)
+                    .padding(horizontal = 3.dp),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .width(1.dp)
+                        .align(Alignment.Center)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)),
+                )
+            }
+        }
+        NamedIcon(tab == 0, "Library", CadenceIcons.LibraryMusic, pressedLabel, { pressedLabel = it }, onLibrary)
+        NamedIcon(tab == 1, "Search", Icons.Rounded.Search, pressedLabel, { pressedLabel = it }, onSearch)
+        NamedIcon(tab == 2, "Queues", CadenceIcons.QueueMusic, pressedLabel, { pressedLabel = it }, onQueues)
+        NamedIcon(tab == 3, "Settings", Icons.Rounded.Settings, pressedLabel, { pressedLabel = it }, onSettings)
+        if (showLibraryChrome) {
             Box {
                 FloatingNavIcon(
                     selected = false,
                     label = "Library actions",
                     icon = Icons.Rounded.MoreVert,
-                    onClick = { onOverflowChange(true) },
+                    onClick = { onOverflowMenuChange(true) },
+                    onLongClick = { pressedLabel = "Library actions" },
                 )
-                DropdownMenu(expanded = overflow, onDismissRequest = { onOverflowChange(false) }) {
+                DropdownMenu(expanded = overflowMenu, onDismissRequest = { onOverflowMenuChange(false) }) {
                     DropdownMenuItem(text = { Text("Folder filters") }, onClick = {
-                        onOverflowChange(false)
+                        onOverflowMenuChange(false)
                         onOpenFolderFilters()
                     })
                     DropdownMenuItem(text = { Text("Export queue") }, onClick = {
-                        onOverflowChange(false)
+                        onOverflowMenuChange(false)
                         onExportQueue()
                     })
                 }
-            }
-            visibleTabs.forEach { libraryTab ->
-                Box {
-                    FloatingNavIcon(
-                        selected = selectedTab == libraryTab,
-                        label = libraryTab.label,
-                        icon = libraryTabIcon(libraryTab),
-                        onClick = { viewModel.selectLibraryTab(libraryTab) },
-                        onLongClick = { pressedTab = libraryTab },
-                    )
-                    DropdownMenu(
-                        expanded = pressedTab == libraryTab,
-                        onDismissRequest = { pressedTab = null },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(libraryTab.label) },
-                            onClick = { pressedTab = null },
-                        )
-                    }
-                }
+                NameMenu(pressedLabel == "Library actions", "Library actions") { pressedLabel = null }
             }
         }
+    }
+}
+
+@Composable
+private fun LeftOverflowColumn(
+    tabs: List<LibraryTab>,
+    selectedLibraryTab: LibraryTab,
+    viewModel: MainViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val layout = LocalCadenceLayout.current
+    var pressedLabel by remember { mutableStateOf<String?>(null) }
+    Column(
+        modifier = modifier
+            .width(layout.floatingNavButtonSize.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(layout.floatingNavSpacing.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        tabs.asReversed().forEach { libraryTab ->
+            NamedIcon(
+                selected = selectedLibraryTab == libraryTab,
+                label = libraryTab.label,
+                icon = libraryTabIcon(libraryTab),
+                pressedLabel = pressedLabel,
+                onPressedLabel = { pressedLabel = it },
+                onClick = { viewModel.selectLibraryTab(libraryTab) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun NamedIcon(
+    selected: Boolean,
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    pressedLabel: String?,
+    onPressedLabel: (String?) -> Unit,
+    onClick: () -> Unit,
+) {
+    Box {
+        FloatingNavIcon(
+            selected = selected,
+            label = label,
+            icon = icon,
+            onClick = onClick,
+            onLongClick = { onPressedLabel(label) },
+        )
+        NameMenu(pressedLabel == label, label) { onPressedLabel(null) }
+    }
+}
+
+@Composable
+private fun NameMenu(expanded: Boolean, label: String, onDismiss: () -> Unit) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(text = { Text(label) }, onClick = onDismiss)
     }
 }
 
