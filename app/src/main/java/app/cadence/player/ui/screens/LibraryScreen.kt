@@ -3,6 +3,9 @@ package app.cadence.player.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -41,9 +45,11 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -54,11 +60,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,6 +88,7 @@ import app.cadence.player.domain.FolderNode
 import app.cadence.player.domain.FolderPaths
 import app.cadence.player.domain.GenreGroup
 import app.cadence.player.domain.LibraryBrowseLayout
+import app.cadence.player.domain.ListSearch
 import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.LibraryTabPosition
 import app.cadence.player.domain.StorageLabels
@@ -84,6 +100,9 @@ import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.TrackRow
 import app.cadence.player.ui.icons.CadenceIcons
 import app.cadence.player.ui.layout.LocalCadenceLayout
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun LibraryScreen(
@@ -102,16 +121,101 @@ fun LibraryScreen(
     var folderPath by remember { mutableStateOf("") }
     var overflow by remember { mutableStateOf(false) }
     var showFolderFilters by remember { mutableStateOf(false) }
+    var listQuery by remember { mutableStateOf("") }
+    var appliedQuery by remember { mutableStateOf("") }
     val treeMode = state.settings.folderBrowseMode == FolderBrowseMode.TREE
-    BackHandler(enabled = showFolderFilters || detailTitle != null || (selectedTab == LibraryTab.FOLDERS && treeMode && folderPath.isNotBlank())) {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun hideKeyboard() {
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
+    fun clearListQuery() {
+        listQuery = ""
+        appliedQuery = ""
+        hideKeyboard()
+    }
+    LaunchedEffect(selectedTab, folderPath) {
+        listQuery = ""
+        appliedQuery = ""
+        hideKeyboard()
+    }
+    LaunchedEffect(listQuery) {
+        delay(100)
+        appliedQuery = ListSearch.normalize(listQuery)
+    }
+    val hideKeyboardOnScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y != 0f) hideKeyboard()
+                return Offset.Zero
+            }
+        }
+    }
+    BackHandler(
+        enabled = showFolderFilters ||
+            detailTitle != null ||
+            listQuery.isNotBlank() ||
+            (selectedTab == LibraryTab.FOLDERS && treeMode && folderPath.isNotBlank()),
+    ) {
         when {
             showFolderFilters -> showFolderFilters = false
             detailTitle != null -> {
                 detailTitle = null
                 detailGroupedByAlbum = false
             }
+            listQuery.isNotBlank() -> clearListQuery()
             else -> folderPath = StorageLabels.browseParent(folderPath)
         }
+    }
+
+    val songKeys by produceState(emptyList<Pair<Track, String>>(), state.tracks) {
+        value = withContext(Dispatchers.Default) {
+            state.tracks.map { it to ListSearch.songKey(it) }
+        }
+    }
+    val albumKeys by produceState(emptyMap<Long, String>(), state.albums) {
+        value = withContext(Dispatchers.Default) {
+            state.albums.associate { it.albumId to ListSearch.nameKey(it.name) }
+        }
+    }
+    val artistKeys by produceState(emptyMap<String, String>(), state.artists) {
+        value = withContext(Dispatchers.Default) {
+            state.artists.associate { it.name to ListSearch.nameKey(it.name) }
+        }
+    }
+    val albumArtistKeys by produceState(emptyMap<String, String>(), state.albumArtists) {
+        value = withContext(Dispatchers.Default) {
+            state.albumArtists.associate { it.name to ListSearch.nameKey(it.name) }
+        }
+    }
+    val genreKeys by produceState(emptyMap<String, String>(), state.genres) {
+        value = withContext(Dispatchers.Default) {
+            state.genres.associate { it.name to ListSearch.nameKey(it.name) }
+        }
+    }
+    val visibleTracks = remember(state.tracks, songKeys, appliedQuery) {
+        if (appliedQuery.isEmpty()) state.tracks
+        else if (songKeys.isEmpty()) state.tracks.filter { ListSearch.matchesSong(appliedQuery, it) }
+        else songKeys.filter { ListSearch.matchesNormalized(appliedQuery, it.second) }.map { it.first }
+    }
+    val visibleAlbums = remember(state.albums, albumKeys, appliedQuery) {
+        if (appliedQuery.isEmpty()) state.albums
+        else state.albums.filter { ListSearch.matchesNormalized(appliedQuery, albumKeys[it.albumId] ?: ListSearch.nameKey(it.name)) }
+    }
+    val visibleArtists = remember(state.artists, artistKeys, appliedQuery) {
+        if (appliedQuery.isEmpty()) state.artists
+        else state.artists.filter { ListSearch.matchesNormalized(appliedQuery, artistKeys[it.name] ?: ListSearch.nameKey(it.name)) }
+    }
+    val visibleAlbumArtists = remember(state.albumArtists, albumArtistKeys, appliedQuery) {
+        if (appliedQuery.isEmpty()) state.albumArtists
+        else state.albumArtists.filter {
+            ListSearch.matchesNormalized(appliedQuery, albumArtistKeys[it.name] ?: ListSearch.nameKey(it.name))
+        }
+    }
+    val visibleGenres = remember(state.genres, genreKeys, appliedQuery) {
+        if (appliedQuery.isEmpty()) state.genres
+        else state.genres.filter { ListSearch.matchesNormalized(appliedQuery, genreKeys[it.name] ?: ListSearch.nameKey(it.name)) }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -152,14 +256,23 @@ fun LibraryScreen(
                 onExportQueue = onExportQueue,
                 onOpenFolderFilters = { showFolderFilters = true },
             )
+            InListSearchField(
+                query = listQuery,
+                onQueryChange = { listQuery = it },
+                onClear = { clearListQuery() },
+                onSearch = { hideKeyboard() },
+            )
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(hideKeyboardOnScroll)) {
             when (selectedTab) {
-                LibraryTab.SONGS -> TrackList(state.tracks, state, viewModel, onEditTags)
+                LibraryTab.SONGS -> FilteredList(appliedQuery, visibleTracks.isEmpty() && state.tracks.isNotEmpty()) {
+                    TrackList(visibleTracks, state, viewModel, onEditTags)
+                }
                 LibraryTab.FOLDERS -> FolderPane(
                     state = state,
                     viewModel = viewModel,
                     path = folderPath,
+                    query = appliedQuery,
                     onPath = { folderPath = it },
                     onEditTags = onEditTags,
                     onOpenFilters = { showFolderFilters = true },
@@ -169,39 +282,47 @@ fun LibraryScreen(
                         detailGroupedByAlbum = false
                     },
                 )
-                LibraryTab.ALBUMS -> AlbumGrid(
-                    albums = state.albums,
-                    listLayout = state.settings.libraryBrowseLayouts.albums == LibraryBrowseLayout.LIST,
-                ) { album ->
-                    detailTitle = album.name
-                    detailTracks = viewModel.tracksInAlbum(album.albumId)
-                    detailGroupedByAlbum = false
+                LibraryTab.ALBUMS -> FilteredList(appliedQuery, visibleAlbums.isEmpty() && state.albums.isNotEmpty()) {
+                    AlbumGrid(
+                        albums = visibleAlbums,
+                        listLayout = state.settings.libraryBrowseLayouts.albums == LibraryBrowseLayout.LIST,
+                    ) { album ->
+                        detailTitle = album.name
+                        detailTracks = viewModel.tracksInAlbum(album.albumId)
+                        detailGroupedByAlbum = false
+                    }
                 }
-                LibraryTab.ARTISTS -> ArtistGrid(
-                    artists = state.artists,
-                    listLayout = state.settings.libraryBrowseLayouts.artists == LibraryBrowseLayout.LIST,
-                ) { artist ->
-                    detailTitle = artist.name
-                    detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByArtist(artist.name))
-                    detailGroupedByAlbum = true
+                LibraryTab.ARTISTS -> FilteredList(appliedQuery, visibleArtists.isEmpty() && state.artists.isNotEmpty()) {
+                    ArtistGrid(
+                        artists = visibleArtists,
+                        listLayout = state.settings.libraryBrowseLayouts.artists == LibraryBrowseLayout.LIST,
+                    ) { artist ->
+                        detailTitle = artist.name
+                        detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByArtist(artist.name))
+                        detailGroupedByAlbum = true
+                    }
                 }
-                LibraryTab.ALBUM_ARTISTS -> ArtistGrid(
-                    artists = state.albumArtists,
-                    listLayout = state.settings.libraryBrowseLayouts.albumArtists == LibraryBrowseLayout.LIST,
-                ) { artist ->
-                    detailTitle = artist.name
-                    detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByAlbumArtist(artist.name))
-                    detailGroupedByAlbum = true
+                LibraryTab.ALBUM_ARTISTS -> FilteredList(appliedQuery, visibleAlbumArtists.isEmpty() && state.albumArtists.isNotEmpty()) {
+                    ArtistGrid(
+                        artists = visibleAlbumArtists,
+                        listLayout = state.settings.libraryBrowseLayouts.albumArtists == LibraryBrowseLayout.LIST,
+                    ) { artist ->
+                        detailTitle = artist.name
+                        detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByAlbumArtist(artist.name))
+                        detailGroupedByAlbum = true
+                    }
                 }
-                LibraryTab.GENRES -> GenreGrid(
-                    genres = state.genres,
-                    listLayout = state.settings.libraryBrowseLayouts.genres == LibraryBrowseLayout.LIST,
-                ) { genre ->
-                    detailTitle = genre.name
-                    detailTracks = viewModel.tracksByGenre(genre.name)
-                    detailGroupedByAlbum = false
+                LibraryTab.GENRES -> FilteredList(appliedQuery, visibleGenres.isEmpty() && state.genres.isNotEmpty()) {
+                    GenreGrid(
+                        genres = visibleGenres,
+                        listLayout = state.settings.libraryBrowseLayouts.genres == LibraryBrowseLayout.LIST,
+                    ) { genre ->
+                        detailTitle = genre.name
+                        detailTracks = viewModel.tracksByGenre(genre.name)
+                        detailGroupedByAlbum = false
+                    }
                 }
-                LibraryTab.PLAYLISTS -> PlaylistPane(state, viewModel) { title, tracks ->
+                LibraryTab.PLAYLISTS -> PlaylistPane(state, viewModel, appliedQuery) { title, tracks ->
                     detailTitle = title
                     detailTracks = tracks
                     detailGroupedByAlbum = false
@@ -209,6 +330,12 @@ fun LibraryScreen(
             }
         }
         if (tabsAtBottom) {
+            InListSearchField(
+                query = listQuery,
+                onQueryChange = { listQuery = it },
+                onClear = { clearListQuery() },
+                onSearch = { hideKeyboard() },
+            )
             LibraryTabBar(
                 visibleTabs = visibleTabs,
                 selectedTab = selectedTab,
@@ -220,6 +347,77 @@ fun LibraryScreen(
                 onOpenFolderFilters = { showFolderFilters = true },
             )
         }
+    }
+}
+
+@Composable
+private fun InListSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit,
+    onSearch: () -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    val textColor = MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(layout.inListSearchHeight.dp)
+            .padding(horizontal = layout.listHorizontalPadding.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Rounded.Search,
+            contentDescription = null,
+            modifier = Modifier.size(if (layout.isCompact) 16.dp else 18.dp),
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp),
+            singleLine = true,
+            textStyle = TextStyle(
+                color = textColor,
+                fontSize = if (layout.isCompact) 13.sp else 14.sp,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            "Search in this list",
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                            fontSize = if (layout.isCompact) 13.sp else 14.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    inner()
+                }
+            },
+        )
+        if (query.isNotEmpty()) {
+            IconButton(onClick = onClear, modifier = Modifier.size(layout.inListSearchHeight.dp)) {
+                Icon(CadenceIcons.Close, contentDescription = "Clear search")
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilteredList(
+    query: String,
+    noMatches: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (query.isNotEmpty() && noMatches) {
+        EmptyLibraryMessage("No matches")
+    } else {
+        content()
     }
 }
 
@@ -736,6 +934,7 @@ private fun FolderPane(
     state: LibraryUiState,
     viewModel: MainViewModel,
     path: String,
+    query: String,
     onPath: (String) -> Unit,
     onEditTags: (List<Track>) -> Unit,
     onOpenFilters: () -> Unit,
@@ -746,9 +945,15 @@ private fun FolderPane(
         StorageLabels.inferFromPaths(state.folders.map { it.path } + state.tracks.map { it.folderPath })
     }
     if (state.settings.folderBrowseMode == FolderBrowseMode.FLAT) {
-        val labels = remember(state.folders, volumes) {
+        val visibleFolders = remember(state.folders, volumes, query) {
+            if (query.isEmpty()) state.folders
+            else state.folders.filter {
+                ListSearch.matchesName(query, StorageLabels.displayName(it.path, it.name, volumes))
+            }
+        }
+        val labels = remember(visibleFolders, volumes) {
             FolderIndex.labels(
-                state.folders.map { StorageLabels.displayName(it.path, it.name, volumes) },
+                visibleFolders.map { StorageLabels.displayName(it.path, it.name, volumes) },
             )
         }
         Column(Modifier.fillMaxSize()) {
@@ -769,6 +974,10 @@ private fun FolderPane(
                 EmptyLibraryMessage(folderEmptyMessage(state))
                 return
             }
+            if (query.isNotEmpty() && visibleFolders.isEmpty()) {
+                EmptyLibraryMessage("No matches")
+                return
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 FolderIndexedList(labels = labels, resetKey = "flat") { listState ->
                     LazyColumn(
@@ -776,7 +985,7 @@ private fun FolderPane(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 120.dp),
                     ) {
-                        items(state.folders, key = { it.path.ifBlank { it.name } }) { folder ->
+                        items(visibleFolders, key = { it.path.ifBlank { it.name } }) { folder ->
                             val displayName = StorageLabels.displayName(folder.path, folder.name, volumes)
                             FolderRow(
                                 name = displayName,
@@ -859,14 +1068,28 @@ private fun FolderPane(
         val children = remember(node, volumes) {
             node.children.sortedBy { StorageLabels.displayName(it.path, it.name, volumes).lowercase() }
         }
-        val labels = remember(children, directTracks, volumes) {
+        val visibleChildren = remember(children, volumes, query) {
+            if (query.isEmpty()) children
+            else children.filter {
+                ListSearch.matchesName(query, StorageLabels.displayName(it.path, it.name, volumes))
+            }
+        }
+        val visibleTracks = remember(directTracks, query) {
+            if (query.isEmpty()) directTracks
+            else directTracks.filter { ListSearch.matchesSong(query, it) }
+        }
+        val labels = remember(visibleChildren, visibleTracks, volumes) {
             FolderIndex.labels(
-                folderNames = children.map { StorageLabels.displayName(it.path, it.name, volumes) },
-                songTitles = directTracks.map { it.title },
+                folderNames = visibleChildren.map { StorageLabels.displayName(it.path, it.name, volumes) },
+                songTitles = visibleTracks.map { it.title },
             )
         }
         if (tree.trackCount == 0 && node.children.isEmpty() && directTracks.isEmpty()) {
             EmptyLibraryMessage(folderEmptyMessage(state))
+            return
+        }
+        if (query.isNotEmpty() && visibleChildren.isEmpty() && visibleTracks.isEmpty()) {
+            EmptyLibraryMessage("No matches")
             return
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -876,7 +1099,7 @@ private fun FolderPane(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 120.dp),
                 ) {
-                    items(children, key = { it.path }) { child ->
+                    items(visibleChildren, key = { it.path }) { child ->
                         FolderRow(
                             name = StorageLabels.displayName(child.path, child.name, volumes),
                             subtitle = "${child.trackCount} tracks",
@@ -889,7 +1112,7 @@ private fun FolderPane(
                             },
                         )
                     }
-                    itemsIndexed(directTracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
+                    itemsIndexed(visibleTracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
                         TrackRow(
                             track = track,
                             selected = track.id in state.selectedIds,
@@ -897,7 +1120,7 @@ private fun FolderPane(
                             favorite = track.id in state.favorites,
                             queues = state.queues,
                             onClick = {
-                                if (state.selectionMode) viewModel.toggleSelected(track.id) else viewModel.playTracks(directTracks, index)
+                                if (state.selectionMode) viewModel.toggleSelected(track.id) else viewModel.playTracks(visibleTracks, index)
                             },
                             onLongClick = { viewModel.enterSelection(track.id) },
                             onPlayNext = { viewModel.playNext(listOf(track)) },
@@ -1070,18 +1293,35 @@ private fun findNode(node: FolderNode, path: String): FolderNode? {
 private fun PlaylistPane(
     state: LibraryUiState,
     viewModel: MainViewModel,
+    query: String,
     onOpen: (String, List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
-    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-        item {
-            Text(
-                "Smart playlists",
-                modifier = Modifier.padding(layout.screenPadding.dp),
-                style = MaterialTheme.typography.titleMedium,
-            )
+    val smartKinds = remember(query) {
+        SmartPlaylistKind.entries.filter { kind ->
+            val label = kind.name.lowercase().replace('_', ' ').replaceFirstChar { it.titlecase() }
+            ListSearch.matchesName(query, label)
         }
-        items(SmartPlaylistKind.entries) { kind ->
+    }
+    val playlists = remember(state.playlists, query) {
+        if (query.isEmpty()) state.playlists
+        else state.playlists.filter { ListSearch.matchesName(query, it.name) }
+    }
+    if (query.isNotEmpty() && smartKinds.isEmpty() && playlists.isEmpty()) {
+        EmptyLibraryMessage("No matches")
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+        if (smartKinds.isNotEmpty()) {
+            item {
+                Text(
+                    "Smart playlists",
+                    modifier = Modifier.padding(layout.screenPadding.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+        }
+        items(smartKinds) { kind ->
             val label = kind.name.lowercase().replace('_', ' ').replaceFirstChar { it.titlecase() }
             Text(
                 label,
@@ -1093,14 +1333,16 @@ private fun PlaylistPane(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        item {
-            Text(
-                "Your playlists",
-                modifier = Modifier.padding(layout.screenPadding.dp),
-                style = MaterialTheme.typography.titleMedium,
-            )
+        if (playlists.isNotEmpty() || query.isEmpty()) {
+            item {
+                Text(
+                    "Your playlists",
+                    modifier = Modifier.padding(layout.screenPadding.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
         }
-        items(state.playlists, key = { it.id }) { playlist ->
+        items(playlists, key = { it.id }) { playlist ->
             Row(
                 Modifier
                     .fillMaxWidth()
