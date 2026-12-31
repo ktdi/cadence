@@ -110,6 +110,7 @@ private fun CadenceRootContent(
     var overflow by remember { mutableStateOf(false) }
     var libraryOverflow by remember { mutableStateOf(false) }
     var showFolderFilters by remember { mutableStateOf(false) }
+    var searchImeVisible by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val layout = LocalCadenceLayout.current
     val exportM3u = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
@@ -153,8 +154,9 @@ private fun CadenceRootContent(
                             0
                         }
                         val overflowTabs = if (tab == 0) visibleTabs.drop(tabsOnBottom) else emptyList()
-                        val leftInset = if (overflowTabs.isNotEmpty()) layout.floatingNavButtonSize else 0f
-                        val showIcons = overlay == Overlay.NONE
+                        val hideChromeForIme = tab == 0 && searchImeVisible
+                        val leftInset = if (!hideChromeForIme && overflowTabs.isNotEmpty()) layout.floatingNavButtonSize else 0f
+                        val showIcons = overlay == Overlay.NONE && !hideChromeForIme
                         val hasPlayer = showIcons && state.nowPlaying.hasMedia
                         val iconBlock = if (showIcons) layout.floatingNavButtonSize.dp + bottomPad else bottomPad
                         val otherTabLine = if (tab != 0 && hasPlayer) layout.miniPlayerBarHeight.dp else 0.dp
@@ -200,6 +202,7 @@ private fun CadenceRootContent(
                                                 showFolderFilters = showFolderFilters,
                                                 onShowFolderFilters = { showFolderFilters = it },
                                                 playerBar = playerBar,
+                                                onSearchImeVisible = { searchImeVisible = it },
                                             ) { tracks ->
                                                 tagTracks = tracks
                                                 overlay = Overlay.TAGS
@@ -224,6 +227,7 @@ private fun CadenceRootContent(
                                                 showFolderFilters = showFolderFilters,
                                                 onShowFolderFilters = { showFolderFilters = it },
                                                 playerBar = playerBar,
+                                                onSearchImeVisible = { searchImeVisible = it },
                                             ) { tracks ->
                                                 tagTracks = tracks
                                                 overlay = Overlay.TAGS

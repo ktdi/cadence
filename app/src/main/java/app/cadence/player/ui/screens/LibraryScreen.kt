@@ -49,6 +49,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,8 +73,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -119,6 +123,7 @@ fun LibraryScreen(
     showFolderFilters: Boolean = false,
     onShowFolderFilters: (Boolean) -> Unit = {},
     playerBar: (@Composable () -> Unit)? = null,
+    onSearchImeVisible: (Boolean) -> Unit = {},
     onEditTags: (List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
@@ -130,7 +135,23 @@ fun LibraryScreen(
     var listQuery by remember { mutableStateOf("") }
     var appliedQuery by remember { mutableStateOf("") }
     var searchExpanded by remember { mutableStateOf(false) }
+    var searchFocused by remember { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val imeBottom = with(density) { imeBottomPx.toDp() }
+    val searchImeVisible = detailTitle == null &&
+        !showFolderFilters &&
+        (searchExpanded || listQuery.isNotBlank()) &&
+        searchFocused &&
+        imeBottomPx > 0
+    val imeVisibleCallback = rememberUpdatedState(onSearchImeVisible)
+    LaunchedEffect(searchImeVisible) {
+        imeVisibleCallback.value(searchImeVisible)
+    }
+    DisposableEffect(Unit) {
+        onDispose { imeVisibleCallback.value(false) }
+    }
     val treeMode = state.settings.folderBrowseMode == FolderBrowseMode.TREE
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -296,8 +317,9 @@ fun LibraryScreen(
             hasSearch = true,
             searchExpanded = searchOpen,
         ).dp
+        val fieldBottom = if (searchOpen) maxOf(imeBottom, chrome) else chrome
         CompositionLocalProvider(
-            LocalBottomChrome provides chrome + line,
+            LocalBottomChrome provides fieldBottom + line,
         ) {
         Box(Modifier.fillMaxSize().nestedScroll(hideKeyboardOnScroll)) {
             when (selectedTab) {
@@ -370,7 +392,7 @@ fun LibraryScreen(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, bottom = chrome),
+                .padding(start = 8.dp, end = 8.dp, bottom = fieldBottom),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (searchOpen) {
@@ -380,6 +402,7 @@ fun LibraryScreen(
                     onClear = { clearListQuery() },
                     onSearch = { hideKeyboard() },
                     focusRequester = searchFocus,
+                    onFocusChange = { searchFocused = it },
                     modifier = Modifier.weight(1f),
                 )
             } else {
@@ -400,6 +423,7 @@ private fun InListSearchField(
     onClear: () -> Unit,
     onSearch: () -> Unit,
     focusRequester: FocusRequester,
+    onFocusChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val layout = LocalCadenceLayout.current
@@ -425,7 +449,8 @@ private fun InListSearchField(
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 8.dp)
-                .focusRequester(focusRequester),
+                .focusRequester(focusRequester)
+                .onFocusChanged { onFocusChange(it.isFocused) },
             singleLine = true,
             textStyle = TextStyle(
                 color = textColor,
