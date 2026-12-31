@@ -108,7 +108,6 @@ private fun CadenceRootContent(
     var overlay by remember { mutableStateOf(Overlay.NONE) }
     var tagTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var overflow by remember { mutableStateOf(false) }
-    var libraryOverflow by remember { mutableStateOf(false) }
     var showFolderFilters by remember { mutableStateOf(false) }
     var searchImeVisible by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -219,6 +218,10 @@ private fun CadenceRootContent(
                                                 state = state,
                                                 viewModel = viewModel,
                                                 onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                                onOpenFolderFilters = {
+                                                    tab = 0
+                                                    showFolderFilters = true
+                                                },
                                             )
                                             else -> LibraryScreen(
                                                 state = state,
@@ -260,10 +263,6 @@ private fun CadenceRootContent(
                                                 showLibraryChrome = tab == 0,
                                                 selectedLibraryTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab),
                                                 viewModel = viewModel,
-                                                overflowMenu = libraryOverflow,
-                                                onOverflowMenuChange = { libraryOverflow = it },
-                                                onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
-                                                onOpenFolderFilters = { showFolderFilters = true },
                                                 onLibrary = { tab = 0 },
                                                 onSearch = { tab = 1 },
                                                 onQueues = { tab = 2; overlay = Overlay.QUEUES },
@@ -380,10 +379,6 @@ private fun BottomIconRow(
     showLibraryChrome: Boolean,
     selectedLibraryTab: LibraryTab,
     viewModel: MainViewModel,
-    overflowMenu: Boolean,
-    onOverflowMenuChange: (Boolean) -> Unit,
-    onExportQueue: () -> Unit,
-    onOpenFolderFilters: () -> Unit,
     onLibrary: () -> Unit,
     onSearch: () -> Unit,
     onQueues: () -> Unit,
@@ -429,28 +424,6 @@ private fun BottomIconRow(
         NamedIcon(tab == 1, "Search", Icons.Rounded.Search, pressedLabel, { pressedLabel = it }, onSearch)
         NamedIcon(tab == 2, "Queues", CadenceIcons.QueueMusic, pressedLabel, { pressedLabel = it }, onQueues)
         NamedIcon(tab == 3, "Settings", Icons.Rounded.Settings, pressedLabel, { pressedLabel = it }, onSettings)
-        if (showLibraryChrome) {
-            Box {
-                FloatingNavIcon(
-                    selected = false,
-                    label = "Library actions",
-                    icon = Icons.Rounded.MoreVert,
-                    onClick = { onOverflowMenuChange(true) },
-                    onLongClick = { pressedLabel = "Library actions" },
-                )
-                DropdownMenu(expanded = overflowMenu, onDismissRequest = { onOverflowMenuChange(false) }) {
-                    DropdownMenuItem(text = { Text("Folder filters") }, onClick = {
-                        onOverflowMenuChange(false)
-                        onOpenFolderFilters()
-                    })
-                    DropdownMenuItem(text = { Text("Export queue") }, onClick = {
-                        onOverflowMenuChange(false)
-                        onExportQueue()
-                    })
-                }
-                NameMenu(pressedLabel == "Library actions", "Library actions") { pressedLabel = null }
-            }
-        }
     }
 }
 

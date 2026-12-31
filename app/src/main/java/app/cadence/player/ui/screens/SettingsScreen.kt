@@ -24,7 +24,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -58,6 +60,7 @@ fun SettingsScreen(
     state: LibraryUiState,
     viewModel: MainViewModel,
     onExportQueue: () -> Unit = {},
+    onOpenFolderFilters: () -> Unit = {},
 ) {
     val backupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let(viewModel::exportBackup)
@@ -77,6 +80,13 @@ fun SettingsScreen(
             .padding(bottom = listBottomClearance(LocalBottomChrome.current)),
         verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 10.dp else 14.dp),
     ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(onClick = onOpenFolderFilters) { Text("Folder filters") }
+            FilledTonalButton(onClick = onExportQueue) { Text("Export queue") }
+        }
         Text("Appearance", style = MaterialTheme.typography.titleLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ThemeMode.entries.forEach { mode ->
@@ -129,7 +139,6 @@ fun SettingsScreen(
         Text("Playlists & backup", style = MaterialTheme.typography.titleLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { m3uImport.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "*/*")) }) { Text("Import M3U / M3U8") }
-            TextButton(onClick = onExportQueue) { Text("Export queue") }
             TextButton(onClick = { backupExport.launch("cadence-backup.json") }) { Text("Export backup") }
             TextButton(onClick = { backupImport.launch(arrayOf("application/json", "*/*")) }) { Text("Restore backup") }
         }
