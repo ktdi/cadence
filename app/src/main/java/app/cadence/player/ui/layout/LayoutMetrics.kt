@@ -97,6 +97,22 @@ data class CadenceLayoutMetrics(
     val miniPlayerHeight: Float
         get() = maxOf(miniPlayerArt, miniPlayerButton) + miniPlayerPadding * 2f + 2f
 
+    val compactPlayerSize: Float
+        get() = when (density) {
+            DensityTier.EXTRA_COMPACT -> 40f
+            DensityTier.COMPACT -> 42f
+            DensityTier.REGULAR -> 44f
+        }
+
+    val compactPlayerOuter: Float
+        get() = compactPlayerSize + 8f
+
+    fun controlLineHeight(hasPlayer: Boolean, hasSearch: Boolean): Float {
+        val player = if (hasPlayer) compactPlayerOuter else 0f
+        val search = if (hasSearch) inListSearchHeight else 0f
+        return maxOf(player, search)
+    }
+
     val showMiniPlayerOpenLabel: Boolean get() = density == DensityTier.REGULAR
 
     val topBarHeight: Float

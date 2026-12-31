@@ -5,18 +5,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,13 +24,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.tappableElement
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -44,20 +42,17 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,10 +60,13 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.LibraryTab
@@ -161,9 +159,21 @@ private fun CadenceRootContent(
                         val overflowTabs = if (tab == 0) visibleTabs.drop(tabsOnBottom) else emptyList()
                         val leftInset = if (overflowTabs.isNotEmpty()) layout.floatingNavButtonSize else 0f
                         val showIcons = overlay == Overlay.NONE
-                        val playerHeight = if (state.nowPlaying.hasMedia) layout.miniPlayerHeight.dp else 0.dp
+                        val hasPlayer = showIcons && state.nowPlaying.hasMedia
                         val iconBlock = if (showIcons) layout.floatingNavButtonSize.dp + bottomPad else bottomPad
-                        val chrome = playerHeight + iconBlock
+                        val otherTabLine = if (tab != 0 && hasPlayer) layout.compactPlayerOuter.dp else 0.dp
+                        val chrome = iconBlock + otherTabLine
+                        val playerButton: (@Composable () -> Unit)? = if (hasPlayer) {
+                            {
+                                CompactPlayerButton(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onOpen = { overlay = Overlay.NOW_PLAYING },
+                                )
+                            }
+                        } else {
+                            null
+                        }
                         CompositionLocalProvider(LocalBottomChrome provides chrome) {
                             Box(Modifier.fillMaxSize()) {
                                 Column(
@@ -193,6 +203,7 @@ private fun CadenceRootContent(
                                                 onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
                                                 showFolderFilters = showFolderFilters,
                                                 onShowFolderFilters = { showFolderFilters = it },
+                                                playerButton = playerButton,
                                             ) { tracks ->
                                                 tagTracks = tracks
                                                 overlay = Overlay.TAGS
@@ -216,6 +227,7 @@ private fun CadenceRootContent(
                                                 onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
                                                 showFolderFilters = showFolderFilters,
                                                 onShowFolderFilters = { showFolderFilters = it },
+                                                playerButton = playerButton,
                                             ) { tracks ->
                                                 tagTracks = tracks
                                                 overlay = Overlay.TAGS
@@ -226,33 +238,37 @@ private fun CadenceRootContent(
                                 Column(
                                     Modifier
                                         .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .padding(start = leftInset.dp),
+                                        .fillMaxWidth(),
                                 ) {
-                                    if (state.nowPlaying.hasMedia) {
-                                        MiniPlayer(
-                                            state,
-                                            viewModel,
-                                            onExpand = { overlay = Overlay.NOW_PLAYING },
-                                        )
+                                    if (tab != 0 && playerButton != null) {
+                                        Box(
+                                            Modifier
+                                                .padding(start = leftInset.dp + 8.dp, bottom = 4.dp),
+                                        ) { playerButton() }
                                     }
                                     if (showIcons) {
-                                        BottomIconRow(
-                                            tab = tab,
-                                            libraryTabs = if (tab == 0) visibleTabs.take(tabsOnBottom) else emptyList(),
-                                            showLibraryChrome = tab == 0,
-                                            selectedLibraryTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab),
-                                            viewModel = viewModel,
-                                            overflowMenu = libraryOverflow,
-                                            onOverflowMenuChange = { libraryOverflow = it },
-                                            onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
-                                            onOpenFolderFilters = { showFolderFilters = true },
-                                            onLibrary = { tab = 0 },
-                                            onSearch = { tab = 1 },
-                                            onQueues = { tab = 2; overlay = Overlay.QUEUES },
-                                            onSettings = { tab = 3 },
-                                            modifier = Modifier.padding(bottom = bottomPad),
-                                        )
+                                        Column(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .background(MaterialTheme.colorScheme.surface)
+                                                .padding(bottom = bottomPad),
+                                        ) {
+                                            BottomIconRow(
+                                                tab = tab,
+                                                libraryTabs = if (tab == 0) visibleTabs.take(tabsOnBottom) else emptyList(),
+                                                showLibraryChrome = tab == 0,
+                                                selectedLibraryTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab),
+                                                viewModel = viewModel,
+                                                overflowMenu = libraryOverflow,
+                                                onOverflowMenuChange = { libraryOverflow = it },
+                                                onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                                onOpenFolderFilters = { showFolderFilters = true },
+                                                onLibrary = { tab = 0 },
+                                                onSearch = { tab = 1 },
+                                                onQueues = { tab = 2; overlay = Overlay.QUEUES },
+                                                onSettings = { tab = 3 },
+                                            )
+                                        }
                                     }
                                 }
                                 if (showIcons && overflowTabs.isNotEmpty()) {
@@ -263,7 +279,8 @@ private fun CadenceRootContent(
                                         modifier = Modifier
                                             .align(Alignment.BottomStart)
                                             .padding(bottom = iconBlock)
-                                            .heightIn(max = (availableHeight - iconBlock).coerceAtLeast(layout.floatingNavButtonSize.dp)),
+                                            .heightIn(max = (availableHeight - iconBlock).coerceAtLeast(layout.floatingNavButtonSize.dp))
+                                            .background(MaterialTheme.colorScheme.surface),
                                     )
                                 }
                             }
@@ -515,12 +532,7 @@ private fun FloatingNavIcon(
     val tint = if (selected) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
-    }
-    val halo = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
-        Color.Black.copy(alpha = 0.55f)
-    } else {
-        Color.White.copy(alpha = 0.7f)
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
     val interaction = if (onLongClick != null) {
         Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -535,14 +547,6 @@ private fun FloatingNavIcon(
     ) {
         Icon(
             icon,
-            contentDescription = null,
-            tint = halo,
-            modifier = Modifier
-                .size(layout.floatingNavGlyphSize.dp)
-                .offset(x = 0.6.dp, y = 0.6.dp),
-        )
-        Icon(
-            icon,
             contentDescription = label,
             tint = tint,
             modifier = Modifier.size(layout.floatingNavGlyphSize.dp),
@@ -550,80 +554,73 @@ private fun FloatingNavIcon(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MiniPlayer(
+private fun CompactPlayerButton(
     state: LibraryUiState,
     viewModel: MainViewModel,
-    onExpand: () -> Unit,
-    modifier: Modifier = Modifier,
+    onOpen: () -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
-    var dx by remember { mutableFloatStateOf(0f) }
-    var dy by remember { mutableFloatStateOf(0f) }
     val progress by viewModel.positionMs.collectAsStateWithLifecycle()
     val duration = state.nowPlaying.durationMs.coerceAtLeast(1L)
     val fraction = (progress.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-    Surface(
-        modifier = modifier
-            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
+    val art = layout.compactPlayerSize.dp
+    val ring = MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+    Box(
+        Modifier
+            .size(layout.compactPlayerOuter.dp)
+            .semantics { contentDescription = state.nowPlaying.title }
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = viewModel::playPause,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Column {
-        LinearProgressIndicator(
-            progress = { fraction },
-            modifier = Modifier.fillMaxWidth().height(2.dp),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-        )
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            if (dx > 80) viewModel.previous()
-                            if (dx < -80) viewModel.next()
-                            dx = 0f
-                        },
-                        onHorizontalDrag = { _, amount -> dx += amount },
-                    )
-                }
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures(
-                        onDragEnd = {
-                            if (dy < -60) onExpand()
-                            dy = 0f
-                        },
-                        onVerticalDrag = { _, amount -> dy += amount },
-                    )
-                }
-                .clickable(onClick = onExpand)
-                .padding(layout.miniPlayerPadding.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AlbumArt(
-                viewModel.currentTrack(),
-                Modifier.size(layout.miniPlayerArt.dp),
-                corner = layout.trackArtCorner.dp,
-                sizeHint = layout.miniPlayerArt.dp,
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 2.dp.toPx()
+            val inset = stroke / 2f
+            drawArc(
+                color = track,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(size.width - stroke, size.height - stroke),
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
             )
-            Spacer(Modifier.width(if (layout.isCompact) 8.dp else 10.dp))
-            Column(Modifier.weight(1f).padding(end = 4.dp)) {
-                Text(state.nowPlaying.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                Text(state.nowPlaying.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-            }
-            IconButton(onClick = viewModel::playPause, modifier = Modifier.size(layout.miniPlayerButton.dp)) {
-                Icon(if (state.nowPlaying.isPlaying) CadenceIcons.Pause else Icons.Rounded.PlayArrow, "Play")
-            }
-            IconButton(onClick = viewModel::next, modifier = Modifier.size(layout.miniPlayerButton.dp)) {
-                Icon(CadenceIcons.SkipNext, "Next")
-            }
-            if (layout.showMiniPlayerOpenLabel) {
-                TextButton(onClick = onExpand) { Text("Open") }
-            }
+            drawArc(
+                color = ring,
+                startAngle = -90f,
+                sweepAngle = 360f * fraction,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(size.width - stroke, size.height - stroke),
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
         }
+        AlbumArt(
+            viewModel.currentTrack(),
+            Modifier.size(art).clip(CircleShape),
+            corner = art / 2,
+            sizeHint = art,
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .clickable(onClick = viewModel::playPause),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (state.nowPlaying.isPlaying) CadenceIcons.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (state.nowPlaying.isPlaying) "Pause" else "Play",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(12.dp),
+            )
         }
     }
 }

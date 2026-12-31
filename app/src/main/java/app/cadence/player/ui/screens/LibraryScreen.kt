@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -115,6 +116,7 @@ fun LibraryScreen(
     onExportQueue: () -> Unit = {},
     showFolderFilters: Boolean = false,
     onShowFolderFilters: (Boolean) -> Unit = {},
+    playerButton: (@Composable () -> Unit)? = null,
     onEditTags: (List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
@@ -222,10 +224,25 @@ fun LibraryScreen(
 
     Box(Modifier.fillMaxSize()) {
         if (showFolderFilters) {
-            FolderFilterScreen(state, viewModel) { onShowFolderFilters(false) }
+            val extra = if (playerButton != null) layout.compactPlayerOuter.dp else 0.dp
+            CompositionLocalProvider(LocalBottomChrome provides LocalBottomChrome.current + extra) {
+                Box(Modifier.fillMaxSize()) {
+                    FolderFilterScreen(state, viewModel) { onShowFolderFilters(false) }
+                    if (playerButton != null) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 8.dp, bottom = LocalBottomChrome.current - extra),
+                        ) { playerButton() }
+                    }
+                }
+            }
             return
         }
         if (detailTitle != null) {
+            val extra = if (playerButton != null) layout.compactPlayerOuter.dp else 0.dp
+            CompositionLocalProvider(LocalBottomChrome provides LocalBottomChrome.current + extra) {
+            Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
             FolderPlaybackBar(
                 title = detailTitle.orEmpty(),
@@ -246,11 +263,21 @@ fun LibraryScreen(
                 TrackList(detailTracks, state, viewModel, onEditTags)
             }
             }
+            if (playerButton != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 8.dp, bottom = LocalBottomChrome.current - extra),
+                ) { playerButton() }
+            }
+            }
+            }
             return
         }
         val chrome = LocalBottomChrome.current
+        val line = layout.controlLineHeight(hasPlayer = playerButton != null, hasSearch = true).dp
         CompositionLocalProvider(
-            LocalBottomChrome provides chrome + layout.inListSearchHeight.dp,
+            LocalBottomChrome provides chrome + line,
         ) {
         Box(Modifier.fillMaxSize().nestedScroll(hideKeyboardOnScroll)) {
             when (selectedTab) {
@@ -319,15 +346,25 @@ fun LibraryScreen(
             }
         }
         }
-        InListSearchField(
-            query = listQuery,
-            onQueryChange = { listQuery = it },
-            onClear = { clearListQuery() },
-            onSearch = { hideKeyboard() },
-            modifier = Modifier
+        Row(
+            Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = chrome),
-        )
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 8.dp, bottom = chrome),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (playerButton != null) {
+                playerButton()
+                Spacer(Modifier.width(8.dp))
+            }
+            InListSearchField(
+                query = listQuery,
+                onQueryChange = { listQuery = it },
+                onClear = { clearListQuery() },
+                onSearch = { hideKeyboard() },
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -345,7 +382,7 @@ private fun InListSearchField(
         modifier
             .fillMaxWidth()
             .height(layout.inListSearchHeight.dp)
-            .padding(horizontal = layout.listHorizontalPadding.dp)
+            .padding(horizontal = 8.dp)
             .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.68f)),
         verticalAlignment = Alignment.CenterVertically,
@@ -647,7 +684,7 @@ private fun ArtistGrid(
                     onScrubbing = { active, letter ->
                         scrubLetter = if (active) letter else null
                     },
-                    modifier = Modifier,
+                    modifier = Modifier.padding(bottom = LocalBottomChrome.current),
                 )
             }
         }
@@ -1096,7 +1133,7 @@ private fun FolderIndexedList(
                     onScrubbing = { active, letter ->
                         scrubLetter = if (active) letter else null
                     },
-                    modifier = Modifier,
+                    modifier = Modifier.padding(bottom = LocalBottomChrome.current),
                 )
             }
         }
