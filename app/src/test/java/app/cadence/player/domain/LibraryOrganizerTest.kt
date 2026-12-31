@@ -27,6 +27,47 @@ class LibraryOrganizerTest {
     }
 
     @Test
+    fun absoluteFolderPathsStayAlignedWithTheTree() {
+        val absolute = listOf(
+            track(1, "Alpha", "Ann", "First", "Rock", "/storage/emulated/0/Music/Ann", duration = 120_000, albumId = 1),
+            track(2, "Beta", "Ann", "First", "Rock", "/storage/emulated/0/Music/Ann", duration = 40_000, albumId = 1),
+            track(3, "Gamma", "Bob", "Second", "Jazz", "/storage/ABCD-1234/Music/Bob/Live", duration = 180_000, albumId = 2),
+        )
+        val folders = LibraryOrganizer.folders(absolute)
+        assertThat(folders.map { it.path }).containsExactly(
+            "/storage/emulated/0/Music/Ann",
+            "/storage/ABCD-1234/Music/Bob/Live",
+        )
+        assertThat(folders.map { it.trackCount }).containsExactly(2, 1)
+
+        val tree = LibraryOrganizer.folderTree(absolute)
+        assertThat(tree.children.map { it.path }).containsExactly(
+            "/storage/emulated/0",
+            "/storage/ABCD-1234",
+        )
+        assertThat(tree.children.map { it.name }).containsExactly("0", "ABCD-1234")
+        val phone = find(tree, "/storage/emulated/0")
+        val sdCardRoot = find(tree, "/storage/ABCD-1234")
+        assertThat(phone?.children?.map { it.name }).containsExactly("Music")
+        assertThat(sdCardRoot?.children?.map { it.name }).containsExactly("Music")
+        val internal = find(tree, "/storage/emulated/0/Music/Ann")
+        val sdCard = find(tree, "/storage/ABCD-1234/Music/Bob/Live")
+        assertThat(internal?.trackCount).isEqualTo(2)
+        assertThat(sdCard?.trackCount).isEqualTo(1)
+        assertThat(tree.trackCount).isEqualTo(3)
+        assertThat(find(tree, "/storage")).isNull()
+        assertThat(find(tree, "/storage/emulated")).isNull()
+    }
+
+    private fun find(node: FolderNode, path: String): FolderNode? {
+        if (node.path == path) return node
+        node.children.forEach { child ->
+            find(child, path)?.let { return it }
+        }
+        return null
+    }
+
+    @Test
     fun searchFindsSongsAndFiltersDuration() {
         val results = LibraryOrganizer.search(tracks, "bob")
         assertThat(results.songs.map { it.id }).containsExactly(3L)

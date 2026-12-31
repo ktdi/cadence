@@ -22,8 +22,20 @@ data class LibraryIndex(
 
     fun tracksByIds(ids: List<Long>): List<Track> = ids.mapNotNull { byId[it] }
 
-    fun tracksInFolder(path: String): List<Track> =
-        tracks.filter { it.folderPath == path || it.folderPath.startsWith("$path/") }
+    fun tracksInFolder(path: String): List<Track> {
+        val folder = FolderPaths.normalize(path)
+        val matches = if (folder.isEmpty()) tracks else tracks.filter { FolderPaths.isSameOrDescendant(folder, it.folderPath) }
+        return matches.sortedWith(compareBy({ it.folderPath.lowercase() }, { it.discNumber }, { it.trackNumber }, { it.title.lowercase() }))
+    }
+
+    fun tracksDirectlyInFolder(path: String): List<Track> {
+        val folder = FolderPaths.normalize(path)
+        return tracks.filter { FolderPaths.normalize(it.folderPath) == folder }
+            .sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { it.title.lowercase() }))
+    }
+
+    fun tracksForFolderPlayback(path: String, includeSubfolders: Boolean): List<Track> =
+        if (includeSubfolders) tracksInFolder(path) else tracksDirectlyInFolder(path)
 
     fun tracksInAlbum(albumId: Long): List<Track> =
         tracks.filter { it.albumId == albumId }.sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { it.title.lowercase() }))

@@ -1,131 +1,629 @@
 package app.cadence.player.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.cadence.player.domain.AlbumGroup
+import app.cadence.player.domain.ArtistAlbumGrouping
 import app.cadence.player.domain.ArtistGroup
+import app.cadence.player.domain.ArtistIndex
 import app.cadence.player.domain.FolderBrowseMode
+import app.cadence.player.domain.FolderIndex
 import app.cadence.player.domain.FolderNode
+import app.cadence.player.domain.FolderPaths
 import app.cadence.player.domain.GenreGroup
+import app.cadence.player.domain.LibraryBrowseLayout
+import app.cadence.player.domain.ListSearch
 import app.cadence.player.domain.LibraryTab
+import app.cadence.player.domain.StorageLabels
 import app.cadence.player.domain.SmartPlaylistKind
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
 import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.TrackRow
+import app.cadence.player.ui.icons.CadenceIcons
+import app.cadence.player.ui.layout.LocalBottomChrome
 import app.cadence.player.ui.layout.LocalCadenceLayout
+import app.cadence.player.ui.layout.listBottomClearance
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
     viewModel: MainViewModel,
+    onExportQueue: () -> Unit = {},
+    showFolderFilters: Boolean = false,
+    onShowFolderFilters: (Boolean) -> Unit = {},
+    playerBar: (@Composable () -> Unit)? = null,
+    onSearchImeVisible: (Boolean) -> Unit = {},
     onEditTags: (List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
-    val visibleTabs = state.settings.libraryTabs.visibleTabs()
     val selectedTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab)
-    val selectedIndex = visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
-    var detailTitle by remember { mutableStateOf<String?>(null) }
+    var detailTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var detailTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var detailGroupedByAlbum by rememberSaveable { mutableStateOf(false) }
+    var detailFromAlbumArtist by rememberSaveable { mutableStateOf(false) }
+    var expandedAlbums by rememberSaveable { mutableStateOf(listOf<String>()) }
     var folderPath by remember { mutableStateOf("") }
-
-    Column(Modifier.fillMaxSize()) {
-        if (detailTitle != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                TextButton(onClick = { detailTitle = null }) { Text("Back") }
-                Text(
-                    detailTitle.orEmpty(),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 12.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                TextButton(onClick = { viewModel.playTracks(detailTracks) }) { Text("Play") }
+    var listQuery by remember { mutableStateOf("") }
+    var appliedQuery by remember { mutableStateOf("") }
+    var searchExpanded by remember { mutableStateOf(false) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val imeBottom = with(density) { imeBottomPx.toDp() }
+    val searchImeVisible = detailTitle == null &&
+        !showFolderFilters &&
+        (searchExpanded || listQuery.isNotBlank()) &&
+        searchFocused &&
+        imeBottomPx > 0
+    val imeVisibleCallback = rememberUpdatedState(onSearchImeVisible)
+    LaunchedEffect(searchImeVisible) {
+        imeVisibleCallback.value(searchImeVisible)
+    }
+    DisposableEffect(Unit) {
+        onDispose { imeVisibleCallback.value(false) }
+    }
+    val treeMode = state.settings.folderBrowseMode == FolderBrowseMode.TREE
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun hideKeyboard() {
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
+    fun clearListQuery() {
+        listQuery = ""
+        appliedQuery = ""
+        searchExpanded = false
+        hideKeyboard()
+    }
+    LaunchedEffect(selectedTab, folderPath) {
+        listQuery = ""
+        appliedQuery = ""
+        searchExpanded = false
+        hideKeyboard()
+    }
+    LaunchedEffect(searchExpanded) {
+        if (searchExpanded) {
+            searchFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
+    LaunchedEffect(listQuery) {
+        delay(100)
+        appliedQuery = ListSearch.normalize(listQuery)
+    }
+    val hideKeyboardOnScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y != 0f) hideKeyboard()
+                return Offset.Zero
             }
-            TrackList(detailTracks, state, viewModel, onEditTags)
+        }
+    }
+    BackHandler(
+        enabled = showFolderFilters ||
+            detailTitle != null ||
+            searchExpanded ||
+            listQuery.isNotBlank() ||
+            (selectedTab == LibraryTab.FOLDERS && treeMode && folderPath.isNotBlank()),
+    ) {
+        when {
+            showFolderFilters -> onShowFolderFilters(false)
+            detailTitle != null -> {
+                detailTitle = null
+                detailGroupedByAlbum = false
+                detailFromAlbumArtist = false
+                expandedAlbums = emptyList()
+            }
+            searchExpanded || listQuery.isNotBlank() -> clearListQuery()
+            else -> folderPath = StorageLabels.browseParent(folderPath)
+        }
+    }
+
+    val songKeys by produceState(emptyList<Pair<Track, String>>(), state.tracks) {
+        value = withContext(Dispatchers.Default) {
+            state.tracks.map { it to ListSearch.songKey(it) }
+        }
+    }
+    val albumKeys by produceState(emptyMap<Long, String>(), state.albums) {
+        value = withContext(Dispatchers.Default) {
+            state.albums.associate { it.albumId to ListSearch.nameKey(it.name) }
+        }
+    }
+    val artistKeys by produceState(emptyMap<String, String>(), state.artists) {
+        value = withContext(Dispatchers.Default) {
+            state.artists.associate { it.name to ListSearch.nameKey(it.name) }
+        }
+    }
+    val albumArtistKeys by produceState(emptyMap<String, String>(), state.albumArtists) {
+        value = withContext(Dispatchers.Default) {
+            state.albumArtists.associate { it.name to ListSearch.nameKey(it.name) }
+        }
+    }
+    val genreKeys by produceState(emptyMap<String, String>(), state.genres) {
+        value = withContext(Dispatchers.Default) {
+            state.genres.associate { it.name to ListSearch.nameKey(it.name) }
+        }
+    }
+    val visibleTracks = remember(state.tracks, songKeys, appliedQuery) {
+        if (appliedQuery.isEmpty()) state.tracks
+        else if (songKeys.isEmpty()) state.tracks.filter { ListSearch.matchesSong(appliedQuery, it) }
+        else songKeys.filter { ListSearch.matchesNormalized(appliedQuery, it.second) }.map { it.first }
+    }
+    val visibleAlbums = remember(state.albums, albumKeys, appliedQuery) {
+        if (appliedQuery.isEmpty()) state.albums
+        else state.albums.filter { ListSearch.matchesNormalized(appliedQuery, albumKeys[it.albumId] ?: ListSearch.nameKey(it.name)) }
+    }
+    val visibleArtists = remember(state.artists, artistKeys, appliedQuery) {
+        if (appliedQuery.isEmpty()) state.artists
+        else state.artists.filter { ListSearch.matchesNormalized(appliedQuery, artistKeys[it.name] ?: ListSearch.nameKey(it.name)) }
+    }
+    val visibleAlbumArtists = remember(state.albumArtists, albumArtistKeys, appliedQuery) {
+        if (appliedQuery.isEmpty()) state.albumArtists
+        else state.albumArtists.filter {
+            ListSearch.matchesNormalized(appliedQuery, albumArtistKeys[it.name] ?: ListSearch.nameKey(it.name))
+        }
+    }
+    val visibleGenres = remember(state.genres, genreKeys, appliedQuery) {
+        if (appliedQuery.isEmpty()) state.genres
+        else state.genres.filter { ListSearch.matchesNormalized(appliedQuery, genreKeys[it.name] ?: ListSearch.nameKey(it.name)) }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        if (showFolderFilters) {
+            val extra = if (playerBar != null) layout.miniPlayerBarHeight.dp else 0.dp
+            CompositionLocalProvider(LocalBottomChrome provides LocalBottomChrome.current + extra) {
+                Box(Modifier.fillMaxSize()) {
+                    FolderFilterScreen(state, viewModel) { onShowFolderFilters(false) }
+                    if (playerBar != null) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(start = 8.dp, end = 8.dp, bottom = LocalBottomChrome.current - extra),
+                        ) { playerBar() }
+                    }
+                }
+            }
             return
         }
-        ScrollableTabRow(
-            selectedTabIndex = selectedIndex,
-            edgePadding = layout.tabEdgePadding.dp,
-            modifier = Modifier.height(layout.libraryTabRowHeight.dp),
+        if (detailTitle != null) {
+            val extra = if (playerBar != null) layout.miniPlayerBarHeight.dp else 0.dp
+            CompositionLocalProvider(LocalBottomChrome provides LocalBottomChrome.current + extra) {
+            Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+            FolderPlaybackBar(
+                title = detailTitle.orEmpty(),
+                tracks = detailTracks,
+                showBack = true,
+                onBack = {
+                    detailTitle = null
+                    detailGroupedByAlbum = false
+                    detailFromAlbumArtist = false
+                    expandedAlbums = emptyList()
+                },
+                onPlay = { viewModel.playTracks(detailTracks) },
+                onShuffle = { viewModel.shuffleTracks(detailTracks) },
+            )
+            if (detailTracks.isEmpty()) {
+                EmptyLibraryMessage("No songs in this folder")
+            } else if (detailGroupedByAlbum) {
+                val artistTracks = remember(detailTitle, detailFromAlbumArtist, state.tracks) {
+                    val name = detailTitle.orEmpty()
+                    val raw = if (detailFromAlbumArtist) viewModel.tracksByAlbumArtist(name) else viewModel.tracksByArtist(name)
+                    ArtistAlbumGrouping.playbackOrder(raw)
+                }
+                ArtistAlbumDetail(
+                    tracks = artistTracks.ifEmpty { detailTracks },
+                    state = state,
+                    viewModel = viewModel,
+                    expandedAlbums = expandedAlbums,
+                    onExpandedAlbums = { expandedAlbums = it },
+                    onEditTags = onEditTags,
+                )
+            } else {
+                TrackList(detailTracks, state, viewModel, onEditTags)
+            }
+            }
+            if (playerBar != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = 8.dp, end = 8.dp, bottom = LocalBottomChrome.current - extra),
+                ) { playerBar() }
+            }
+            }
+            }
+            return
+        }
+        val chrome = LocalBottomChrome.current
+        val searchOpen = searchExpanded || listQuery.isNotBlank()
+        val line = layout.controlLineHeight(
+            hasPlayer = playerBar != null,
+            hasSearch = true,
+            searchExpanded = searchOpen,
+        ).dp
+        val fieldBottom = if (searchOpen) maxOf(imeBottom, chrome) else chrome
+        CompositionLocalProvider(
+            LocalBottomChrome provides fieldBottom + line,
         ) {
-            visibleTabs.forEach { libraryTab ->
-                Tab(
-                    selected = selectedTab == libraryTab,
-                    onClick = { viewModel.selectLibraryTab(libraryTab) },
-                    modifier = Modifier.height(layout.libraryTabRowHeight.dp),
-                    text = {
-                        Text(
-                            libraryTab.label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = if (layout.isCompact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                        )
+        Box(Modifier.fillMaxSize().nestedScroll(hideKeyboardOnScroll)) {
+            when (selectedTab) {
+                LibraryTab.SONGS -> FilteredList(appliedQuery, visibleTracks.isEmpty() && state.tracks.isNotEmpty()) {
+                    TrackList(visibleTracks, state, viewModel, onEditTags)
+                }
+                LibraryTab.FOLDERS -> FolderPane(
+                    state = state,
+                    viewModel = viewModel,
+                    path = folderPath,
+                    query = appliedQuery,
+                    onPath = { folderPath = it },
+                    onEditTags = onEditTags,
+                    onOpenFilters = { onShowFolderFilters(true) },
+                    onOpenTracks = { title, tracks ->
+                        detailTitle = title
+                        detailTracks = tracks
+                        detailGroupedByAlbum = false
                     },
                 )
+                LibraryTab.ALBUMS -> FilteredList(appliedQuery, visibleAlbums.isEmpty() && state.albums.isNotEmpty()) {
+                    AlbumGrid(
+                        albums = visibleAlbums,
+                        listLayout = state.settings.libraryBrowseLayouts.albums == LibraryBrowseLayout.LIST,
+                    ) { album ->
+                        detailTitle = album.name
+                        detailTracks = viewModel.tracksInAlbum(album.albumId)
+                        detailGroupedByAlbum = false
+                    }
+                }
+                LibraryTab.ARTISTS -> FilteredList(appliedQuery, visibleArtists.isEmpty() && state.artists.isNotEmpty()) {
+                    ArtistGrid(
+                        artists = visibleArtists,
+                        listLayout = state.settings.libraryBrowseLayouts.artists == LibraryBrowseLayout.LIST,
+                    ) { artist ->
+                        detailTitle = artist.name
+                        detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByArtist(artist.name))
+                        detailGroupedByAlbum = true
+                        detailFromAlbumArtist = false
+                        expandedAlbums = emptyList()
+                    }
+                }
+                LibraryTab.ALBUM_ARTISTS -> FilteredList(appliedQuery, visibleAlbumArtists.isEmpty() && state.albumArtists.isNotEmpty()) {
+                    ArtistGrid(
+                        artists = visibleAlbumArtists,
+                        listLayout = state.settings.libraryBrowseLayouts.albumArtists == LibraryBrowseLayout.LIST,
+                    ) { artist ->
+                        detailTitle = artist.name
+                        detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByAlbumArtist(artist.name))
+                        detailGroupedByAlbum = true
+                        detailFromAlbumArtist = true
+                        expandedAlbums = emptyList()
+                    }
+                }
+                LibraryTab.GENRES -> FilteredList(appliedQuery, visibleGenres.isEmpty() && state.genres.isNotEmpty()) {
+                    GenreGrid(
+                        genres = visibleGenres,
+                        listLayout = state.settings.libraryBrowseLayouts.genres == LibraryBrowseLayout.LIST,
+                    ) { genre ->
+                        detailTitle = genre.name
+                        detailTracks = viewModel.tracksByGenre(genre.name)
+                        detailGroupedByAlbum = false
+                    }
+                }
+                LibraryTab.PLAYLISTS -> PlaylistPane(state, viewModel, appliedQuery) { title, tracks ->
+                    detailTitle = title
+                    detailTracks = tracks
+                    detailGroupedByAlbum = false
+                }
             }
         }
-        when (selectedTab) {
-            LibraryTab.SONGS -> TrackList(state.tracks, state, viewModel, onEditTags)
-            LibraryTab.FOLDERS -> FolderPane(state, viewModel, folderPath, { folderPath = it }) { title, tracks ->
-                detailTitle = title
-                detailTracks = tracks
+        }
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 8.dp, bottom = fieldBottom),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (searchOpen) {
+                InListSearchField(
+                    query = listQuery,
+                    onQueryChange = { listQuery = it },
+                    onClear = { clearListQuery() },
+                    onSearch = { hideKeyboard() },
+                    focusRequester = searchFocus,
+                    onFocusChange = { searchFocused = it },
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                SearchIconButton(onClick = { searchExpanded = true })
+                if (playerBar != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) { playerBar() }
+                }
             }
-            LibraryTab.ALBUMS -> AlbumGrid(state.albums) { album ->
-                detailTitle = album.name
-                detailTracks = viewModel.tracksInAlbum(album.albumId)
+        }
+    }
+}
+
+@Composable
+private fun InListSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit,
+    onSearch: () -> Unit,
+    focusRequester: FocusRequester,
+    onFocusChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val layout = LocalCadenceLayout.current
+    val textColor = MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(layout.inListSearchHeight.dp)
+            .padding(horizontal = 8.dp)
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.68f)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Rounded.Search,
+            contentDescription = null,
+            modifier = Modifier.size(if (layout.isCompact) 16.dp else 18.dp),
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp)
+                .focusRequester(focusRequester)
+                .onFocusChanged { onFocusChange(it.isFocused) },
+            singleLine = true,
+            textStyle = TextStyle(
+                color = textColor,
+                fontSize = if (layout.isCompact) 13.sp else 14.sp,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            "Search in this list",
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                            fontSize = if (layout.isCompact) 13.sp else 14.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    inner()
+                }
+            },
+        )
+        IconButton(onClick = onClear, modifier = Modifier.size(layout.inListSearchHeight.dp)) {
+            Icon(CadenceIcons.Close, contentDescription = "Close search")
+        }
+    }
+}
+
+@Composable
+private fun SearchIconButton(onClick: () -> Unit) {
+    val layout = LocalCadenceLayout.current
+    Box(
+        Modifier
+            .size(layout.searchIconSize.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Rounded.Search,
+            contentDescription = "Search in this list",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(layout.floatingNavGlyphSize.dp),
+        )
+    }
+}
+
+@Composable
+private fun FilteredList(
+    query: String,
+    noMatches: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (query.isNotEmpty() && noMatches) {
+        EmptyLibraryMessage("No matches")
+    } else {
+        content()
+    }
+}
+
+@Composable
+private fun ArtistAlbumDetail(
+    tracks: List<Track>,
+    state: LibraryUiState,
+    viewModel: MainViewModel,
+    expandedAlbums: List<String>,
+    onExpandedAlbums: (List<String>) -> Unit,
+    onEditTags: (List<Track>) -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    val sections = remember(tracks) { ArtistAlbumGrouping.sections(tracks) }
+    val indexById = remember(tracks) { tracks.mapIndexed { index, track -> track.id to index }.toMap() }
+    val expanded = remember(expandedAlbums) { expandedAlbums.toSet() }
+    LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
+        sections.forEach { section ->
+            val albumKey = "${section.albumId}-${section.name}"
+            val open = albumKey in expanded
+            item(key = "album-$albumKey") {
+                val chevronRotation by animateFloatAsState(if (open) 180f else 0f, label = "album-chevron")
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onExpandedAlbums(
+                                if (open) expandedAlbums - albumKey else expandedAlbums + albumKey,
+                            )
+                        }
+                        .padding(
+                            horizontal = layout.listHorizontalPadding.dp,
+                            vertical = layout.listVerticalPadding.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AlbumArt(
+                        albumId = section.artworkAlbumId,
+                        contentDescription = section.name,
+                        modifier = Modifier.size(layout.trackArtSize.dp),
+                        corner = layout.trackArtCorner.dp,
+                        sizeHint = layout.trackArtSize.dp,
+                    )
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .padding(start = if (layout.isCompact) 8.dp else 12.dp),
+                    ) {
+                        Text(section.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (section.year > 0) "${section.year} · ${section.tracks.size} tracks" else "${section.tracks.size} tracks",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (open) "Collapse album" else "Expand album",
+                        modifier = Modifier.rotate(chevronRotation),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { viewModel.playTracks(section.tracks) }) { Text("Play") }
+                }
             }
-            LibraryTab.ARTISTS -> ArtistGrid(state.artists) { artist ->
-                detailTitle = artist.name
-                detailTracks = viewModel.tracksByArtist(artist.name)
-            }
-            LibraryTab.ALBUM_ARTISTS -> ArtistGrid(state.albumArtists) { artist ->
-                detailTitle = artist.name
-                detailTracks = viewModel.tracksByAlbumArtist(artist.name)
-            }
-            LibraryTab.GENRES -> GenreGrid(state.genres) { genre ->
-                detailTitle = genre.name
-                detailTracks = viewModel.tracksByGenre(genre.name)
-            }
-            LibraryTab.PLAYLISTS -> PlaylistPane(state, viewModel) { title, tracks ->
-                detailTitle = title
-                detailTracks = tracks
+            if (open) {
+                items(section.tracks, key = { "track-${section.albumId}-${it.id}" }, contentType = { "track" }) { track ->
+                    Box(Modifier.animateItem()) {
+                        TrackRow(
+                            track = track,
+                            selected = track.id in state.selectedIds,
+                            selectionMode = state.selectionMode,
+                            favorite = track.id in state.favorites,
+                            queues = state.queues,
+                            onClick = {
+                                if (state.selectionMode) {
+                                    viewModel.toggleSelected(track.id)
+                                } else {
+                                    viewModel.playTracks(tracks, indexById[track.id] ?: 0)
+                                }
+                            },
+                            onLongClick = { viewModel.enterSelection(track.id) },
+                            onPlayNext = { viewModel.playNext(listOf(track)) },
+                            onAddToQueue = { viewModel.addToQueue(listOf(track)) },
+                            onSendToQueue = { viewModel.sendToQueue(it, listOf(track)) },
+                            onFavorite = { viewModel.toggleFavorite(track.id) },
+                            onEditTags = { onEditTags(listOf(track)) },
+                        )
+                    }
+                }
             }
         }
     }
@@ -138,7 +636,8 @@ private fun TrackList(
     viewModel: MainViewModel,
     onEditTags: (List<Track>) -> Unit,
 ) {
-    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+    val layout = LocalCadenceLayout.current
+    LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
         itemsIndexed(tracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
             TrackRow(
                 track = track,
@@ -161,15 +660,32 @@ private fun TrackList(
 }
 
 @Composable
-private fun AlbumGrid(albums: List<AlbumGroup>, onClick: (AlbumGroup) -> Unit) {
+private fun AlbumGrid(
+    albums: List<AlbumGroup>,
+    listLayout: Boolean,
+    onClick: (AlbumGroup) -> Unit,
+) {
     val layout = LocalCadenceLayout.current
+    if (listLayout) {
+        LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
+            items(albums, key = { it.albumId }, contentType = { "album" }) { album ->
+                LibraryListRow(
+                    title = album.name,
+                    subtitle = "${album.artist} · ${album.trackCount} tracks",
+                    albumId = album.albumId,
+                    onClick = { onClick(album) },
+                )
+            }
+        }
+        return
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(layout.albumGridColumns),
         contentPadding = PaddingValues(
             start = layout.listHorizontalPadding.dp,
             end = layout.listHorizontalPadding.dp,
             top = 8.dp,
-            bottom = 120.dp,
+            bottom = listBottomClearance(LocalBottomChrome.current),
         ),
         horizontalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
@@ -204,33 +720,103 @@ private fun AlbumGrid(albums: List<AlbumGroup>, onClick: (AlbumGroup) -> Unit) {
 }
 
 @Composable
-private fun ArtistGrid(artists: List<ArtistGroup>, onClick: (ArtistGroup) -> Unit) {
+private fun ArtistGrid(
+    artists: List<ArtistGroup>,
+    listLayout: Boolean,
+    onClick: (ArtistGroup) -> Unit,
+) {
     val layout = LocalCadenceLayout.current
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(layout.artistGridColumns),
-        contentPadding = PaddingValues(
-            start = layout.listHorizontalPadding.dp,
-            end = layout.listHorizontalPadding.dp,
-            top = 8.dp,
-            bottom = 120.dp,
-        ),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        itemsIndexed(artists, key = { _, artist -> artist.name }, contentType = { _, _ -> "artist" }) { _, artist ->
-            Column(
+    val names = remember(artists) { artists.map { it.name } }
+    val jumpTargets = remember(names) { ArtistIndex.jumpTargets(names) }
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    var scrubLetter by remember { mutableStateOf<Char?>(null) }
+
+    fun jumpTo(letter: Char) {
+        val index = jumpTargets[letter] ?: return
+        if (listLayout) {
+            listState.requestScrollToItem(index)
+        } else {
+            gridState.requestScrollToItem(ArtistIndex.gridScrollItemIndex(index, layout.artistGridColumns))
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                if (listLayout) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current)),
+                    ) {
+                        itemsIndexed(artists, key = { _, artist -> artist.name }, contentType = { _, _ -> "artist" }) { _, artist ->
+                            LibraryListRow(
+                                title = artist.name,
+                                subtitle = "${artist.albumCount} albums · ${artist.trackCount} tracks",
+                                albumId = artist.artworkAlbumId,
+                                fallbackInitial = artist.name,
+                                onClick = { onClick(artist) },
+                            )
+                        }
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(layout.artistGridColumns),
+                        state = gridState,
+                        contentPadding = PaddingValues(
+                            start = layout.listHorizontalPadding.dp,
+                            end = layout.listHorizontalPadding.dp,
+                            top = 8.dp,
+                            bottom = listBottomClearance(LocalBottomChrome.current),
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        itemsIndexed(artists, key = { _, artist -> artist.name }, contentType = { _, _ -> "artist" }) { _, artist ->
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onClick(artist) }
+                                    .padding(vertical = layout.listVerticalPadding.dp),
+                            ) {
+                                Text(artist.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${artist.trackCount} tracks",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (artists.isNotEmpty()) {
+                ArtistIndexBar(
+                    names = names,
+                    onLetter = ::jumpTo,
+                    onScrubbing = { active, letter ->
+                        scrubLetter = if (active) letter else null
+                    },
+                    modifier = Modifier.padding(bottom = LocalBottomChrome.current),
+                )
+            }
+        }
+        scrubLetter?.let { letter ->
+            Box(
                 Modifier
-                    .fillMaxWidth()
-                    .clickable { onClick(artist) }
-                    .padding(vertical = layout.listVerticalPadding.dp),
+                    .align(Alignment.Center)
+                    .size(if (layout.isCompact) 56.dp else 72.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(artist.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${artist.trackCount} tracks",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    letter.toString(),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (layout.isCompact) 28.sp else 36.sp,
                 )
             }
         }
@@ -238,15 +824,112 @@ private fun ArtistGrid(artists: List<ArtistGroup>, onClick: (ArtistGroup) -> Uni
 }
 
 @Composable
-private fun GenreGrid(genres: List<GenreGroup>, onClick: (GenreGroup) -> Unit) {
+private fun ArtistIndexBar(
+    names: List<String>,
+    onLetter: (Char) -> Unit,
+    onScrubbing: (Boolean, Char?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val layout = LocalCadenceLayout.current
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    var heightPx by remember { mutableIntStateOf(0) }
+    val heightDp = with(density) { heightPx.toDp().value }
+    val displayed = remember(heightDp) {
+        if (heightDp <= 0f) emptyList() else ArtistIndex.displayedLetters(heightDp)
+    }
+    val firstByLetter = remember(names) { ArtistIndex.firstIndexByLetter(names) }
+    val displayedState = rememberUpdatedState(displayed)
+    val onLetterState = rememberUpdatedState(onLetter)
+    val onScrubbingState = rememberUpdatedState(onScrubbing)
+    val barWidth = if (layout.isCompact) 20.dp else 24.dp
+    val letterSp = if (layout.isCompact) 9.sp else 11.sp
+
+    Column(
+        modifier
+            .width(barWidth)
+            .fillMaxHeight()
+            .onSizeChanged { heightPx = it.height }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val letters = displayedState.value
+                    if (letters.isEmpty() || size.height <= 0) return@awaitEachGesture
+                    val down = awaitFirstDown()
+                    down.consume()
+                    var lastLetter: Char? = null
+                    fun jumpAt(y: Float) {
+                        val fraction = y / size.height.toFloat()
+                        val letter = ArtistIndex.letterAtOffset(letters, fraction)
+                        if (letter == lastLetter) return
+                        lastLetter = letter
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onScrubbingState.value(true, letter)
+                        onLetterState.value(letter)
+                    }
+                    jumpAt(down.position.y)
+                    do {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull() ?: break
+                        jumpAt(change.position.y)
+                        change.consume()
+                    } while (event.changes.any { it.pressed })
+                    onScrubbingState.value(false, null)
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        displayed.forEach { letter ->
+            val present = letter != null && firstByLetter.containsKey(letter)
+            Box(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = letter?.toString() ?: "·",
+                    fontSize = letterSp,
+                    fontWeight = if (present) FontWeight.SemiBold else FontWeight.Normal,
+                    color = MaterialTheme.colorScheme.onSurface.copy(
+                        alpha = when {
+                            letter == null -> 0.35f
+                            present -> 0.9f
+                            else -> 0.28f
+                        },
+                    ),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GenreGrid(
+    genres: List<GenreGroup>,
+    listLayout: Boolean,
+    onClick: (GenreGroup) -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    if (listLayout) {
+        LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
+            itemsIndexed(genres, key = { _, genre -> genre.name }, contentType = { _, _ -> "genre" }) { _, genre ->
+                LibraryListRow(
+                    title = genre.name,
+                    subtitle = "${genre.trackCount} tracks",
+                    fallbackInitial = genre.name,
+                    onClick = { onClick(genre) },
+                )
+            }
+        }
+        return
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(layout.artistGridColumns),
         contentPadding = PaddingValues(
             start = layout.listHorizontalPadding.dp,
             end = layout.listHorizontalPadding.dp,
             top = 8.dp,
-            bottom = 120.dp,
+            bottom = listBottomClearance(LocalBottomChrome.current),
         ),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -271,25 +954,60 @@ private fun GenreGrid(genres: List<GenreGroup>, onClick: (GenreGroup) -> Unit) {
 }
 
 @Composable
-private fun SimpleList(rows: List<Pair<String, String>>, onClick: (Int) -> Unit) {
+private fun LibraryListRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    albumId: Long = 0L,
+    fallbackInitial: String = title,
+) {
     val layout = LocalCadenceLayout.current
-    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-        itemsIndexed(rows) { index, row ->
-            Column(
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(
+                horizontal = layout.listHorizontalPadding.dp,
+                vertical = layout.listVerticalPadding.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (albumId > 0L) {
+            AlbumArt(
+                albumId = albumId,
+                contentDescription = title,
+                modifier = Modifier.size(layout.trackArtSize.dp),
+                corner = layout.trackArtCorner.dp,
+                sizeHint = layout.trackArtSize.dp,
+            )
+        } else {
+            Box(
                 Modifier
-                    .fillMaxWidth()
-                    .clickable { onClick(index) }
-                    .padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp + 4.dp),
+                    .size(layout.trackArtSize.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(row.first, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    row.second,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    fallbackInitial.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
+        }
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(start = if (layout.isCompact) 8.dp else 12.dp),
+        ) {
+            Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -299,64 +1017,358 @@ private fun FolderPane(
     state: LibraryUiState,
     viewModel: MainViewModel,
     path: String,
+    query: String,
     onPath: (String) -> Unit,
+    onEditTags: (List<Track>) -> Unit,
+    onOpenFilters: () -> Unit,
     onOpenTracks: (String, List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
+    val volumes = state.storageVolumes.ifEmpty {
+        StorageLabels.inferFromPaths(state.folders.map { it.path } + state.tracks.map { it.folderPath })
+    }
     if (state.settings.folderBrowseMode == FolderBrowseMode.FLAT) {
-        SimpleList(state.folders.map { it.name to "${it.trackCount} tracks · ${it.path}" }) { index ->
-            val folder = state.folders[index]
-            onOpenTracks(folder.name, viewModel.tracksInFolder(folder.path).filter { it.folderPath == folder.path })
+        val visibleFolders = remember(state.folders, volumes, query) {
+            if (query.isEmpty()) state.folders
+            else state.folders.filter {
+                ListSearch.matchesName(query, StorageLabels.displayName(it.path, it.name, volumes))
+            }
+        }
+        val labels = remember(visibleFolders, volumes) {
+            FolderIndex.labels(
+                visibleFolders.map { StorageLabels.displayName(it.path, it.name, volumes) },
+            )
+        }
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = layout.listHorizontalPadding.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Folders",
+                    modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                IconButton(onClick = onOpenFilters, modifier = Modifier.size(layout.actionIconSize.dp)) {
+                    Icon(CadenceIcons.Filter, contentDescription = "Folder filters")
+                }
+            }
+            if (state.folders.isEmpty()) {
+                EmptyLibraryMessage(folderEmptyMessage(state))
+                return
+            }
+            if (query.isNotEmpty() && visibleFolders.isEmpty()) {
+                EmptyLibraryMessage("No matches")
+                return
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                FolderIndexedList(labels = labels, resetKey = "flat") { listState ->
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current)),
+                    ) {
+                        items(visibleFolders, key = { it.path.ifBlank { it.name } }) { folder ->
+                            val displayName = StorageLabels.displayName(folder.path, folder.name, volumes)
+                            FolderRow(
+                                name = displayName,
+                                subtitle = "${folder.trackCount} tracks · ${StorageLabels.displayPath(folder.path, volumes)}",
+                                playEnabled = folder.trackCount > 0,
+                                onOpen = {
+                                    onOpenTracks(
+                                        displayName,
+                                        viewModel.tracksForFolderPlayback(folder.path, includeSubfolders = false),
+                                    )
+                                },
+                                onPlay = {
+                                    viewModel.playTracks(
+                                        viewModel.tracksForFolderPlayback(folder.path, includeSubfolders = false),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
         return
     }
     val tree = state.folderTree
-    val node = findNode(tree, path) ?: tree
-    Column {
+    val node = remember(tree, path) { findNode(tree, path) ?: tree }
+    val nestedTracks = remember(state.tracks, path) { viewModel.tracksInFolder(path) }
+    val directTracks = remember(state.tracks, path) { viewModel.tracksDirectlyInFolder(path) }
+    val crumbs = remember(path, volumes) { StorageLabels.breadcrumbs(path, volumes) }
+    Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = layout.listHorizontalPadding.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.fillMaxWidth().padding(end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Music", modifier = Modifier.clickable { onPath("") }.padding(8.dp), color = MaterialTheme.colorScheme.primary)
-            path.split('/').filter { it.isNotBlank() }.forEachIndexed { index, part ->
-                val crumb = path.split('/').filter { it.isNotBlank() }.take(index + 1).joinToString("/")
-                Text("/ $part", modifier = Modifier.clickable { onPath(crumb) }.padding(8.dp), maxLines = 1)
-            }
-        }
-        LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-            items(node.children, key = { it.path }) { child ->
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onPath(child.path) }
-                        .padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp + 6.dp),
-                ) {
-                    Text(child.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${child.trackCount} tracks", style = MaterialTheme.typography.bodySmall)
+            Row(
+                Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = layout.listHorizontalPadding.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (path.isNotBlank()) {
+                    TextButton(onClick = { onPath(StorageLabels.browseParent(path)) }) { Text("Up") }
+                }
+                if (crumbs.isEmpty()) {
+                    Text(
+                        "Folders",
+                        modifier = Modifier.clickable { onPath("") }.padding(8.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                crumbs.forEachIndexed { index, crumb ->
+                    Text(
+                        if (index == 0) crumb.label else "/ ${crumb.label}",
+                        modifier = Modifier.clickable { onPath(crumb.path) }.padding(8.dp),
+                        maxLines = 1,
+                        color = if (index == crumbs.lastIndex) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
-            val direct = if (path.isBlank()) emptyList() else viewModel.tracksInFolder(path).filter { it.folderPath == path || it.folderPath.endsWith(path) }
-            items(if (path.isBlank()) emptyList() else direct, key = { it.id }) { track ->
+            IconButton(onClick = onOpenFilters, modifier = Modifier.size(layout.actionIconSize.dp)) {
+                Icon(CadenceIcons.Filter, contentDescription = "Folder filters")
+            }
+        }
+        if (nestedTracks.isNotEmpty()) {
+            FolderPlaybackBar(
+                title = if (path.isBlank()) {
+                    "All folders"
+                } else {
+                    StorageLabels.displayName(node.path.ifBlank { path }, node.name, volumes)
+                },
+                tracks = nestedTracks,
+                showBack = false,
+                onBack = {},
+                onPlay = { viewModel.playTracks(nestedTracks) },
+                onShuffle = { viewModel.shuffleTracks(nestedTracks) },
+            )
+        }
+        val children = remember(node, volumes) {
+            node.children.sortedBy { StorageLabels.displayName(it.path, it.name, volumes).lowercase() }
+        }
+        val visibleChildren = remember(children, volumes, query) {
+            if (query.isEmpty()) children
+            else children.filter {
+                ListSearch.matchesName(query, StorageLabels.displayName(it.path, it.name, volumes))
+            }
+        }
+        val visibleTracks = remember(directTracks, query) {
+            if (query.isEmpty()) directTracks
+            else directTracks.filter { ListSearch.matchesSong(query, it) }
+        }
+        val labels = remember(visibleChildren, visibleTracks, volumes) {
+            FolderIndex.labels(
+                folderNames = visibleChildren.map { StorageLabels.displayName(it.path, it.name, volumes) },
+                songTitles = visibleTracks.map { it.title },
+            )
+        }
+        if (tree.trackCount == 0 && node.children.isEmpty() && directTracks.isEmpty()) {
+            EmptyLibraryMessage(folderEmptyMessage(state))
+            return
+        }
+        if (query.isNotEmpty() && visibleChildren.isEmpty() && visibleTracks.isEmpty()) {
+            EmptyLibraryMessage("No matches")
+            return
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            FolderIndexedList(labels = labels, resetKey = path) { listState ->
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current)),
+                ) {
+                    items(visibleChildren, key = { it.path }) { child ->
+                        FolderRow(
+                            name = StorageLabels.displayName(child.path, child.name, volumes),
+                            subtitle = "${child.trackCount} tracks",
+                            playEnabled = child.trackCount > 0,
+                            onOpen = { onPath(child.path) },
+                            onPlay = {
+                                viewModel.playTracks(
+                                    viewModel.tracksForFolderPlayback(child.path, includeSubfolders = true),
+                                )
+                            },
+                        )
+                    }
+                    itemsIndexed(visibleTracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
+                        TrackRow(
+                            track = track,
+                            selected = track.id in state.selectedIds,
+                            selectionMode = state.selectionMode,
+                            favorite = track.id in state.favorites,
+                            queues = state.queues,
+                            onClick = {
+                                if (state.selectionMode) viewModel.toggleSelected(track.id) else viewModel.playTracks(visibleTracks, index)
+                            },
+                            onLongClick = { viewModel.enterSelection(track.id) },
+                            onPlayNext = { viewModel.playNext(listOf(track)) },
+                            onAddToQueue = { viewModel.addToQueue(listOf(track)) },
+                            onSendToQueue = { viewModel.sendToQueue(it, listOf(track)) },
+                            onFavorite = { viewModel.toggleFavorite(track.id) },
+                            onEditTags = { onEditTags(listOf(track)) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderIndexedList(
+    labels: List<String>,
+    resetKey: Any,
+    listContent: @Composable (LazyListState) -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    val listState = remember(resetKey) { LazyListState() }
+    val jumpTargets = remember(labels) { ArtistIndex.jumpTargets(labels) }
+    var scrubLetter by remember { mutableStateOf<Char?>(null) }
+    val showBar = FolderIndex.shouldShow(labels)
+
+    fun jumpTo(letter: Char) {
+        val index = jumpTargets[letter] ?: return
+        listState.requestScrollToItem(index)
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                listContent(listState)
+            }
+            if (showBar) {
+                ArtistIndexBar(
+                    names = labels,
+                    onLetter = ::jumpTo,
+                    onScrubbing = { active, letter ->
+                        scrubLetter = if (active) letter else null
+                    },
+                    modifier = Modifier.padding(bottom = LocalBottomChrome.current),
+                )
+            }
+        }
+        scrubLetter?.let { letter ->
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .size(if (layout.isCompact) 56.dp else 72.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
-                    track.title,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenTracks(node.name, direct) }
-                        .padding(horizontal = layout.listHorizontalPadding.dp, vertical = 10.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    letter.toString(),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (layout.isCompact) 28.sp else 36.sp,
                 )
             }
         }
     }
 }
 
+@Composable
+private fun FolderRow(
+    name: String,
+    subtitle: String,
+    playEnabled: Boolean,
+    onOpen: () -> Unit,
+    onPlay: () -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(
+                start = layout.listHorizontalPadding.dp,
+                end = if (layout.isCompact) 2.dp else 4.dp,
+                top = layout.listVerticalPadding.dp,
+                bottom = layout.listVerticalPadding.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+            Text(name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(
+            onClick = onPlay,
+            enabled = playEnabled,
+            modifier = Modifier.size(layout.actionIconSize.dp),
+        ) {
+            Icon(
+                Icons.Rounded.PlayArrow,
+                contentDescription = "Play $name",
+            )
+        }
+    }
+}
+
+@Composable
+private fun FolderPlaybackBar(
+    title: String,
+    tracks: List<Track>,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    onPlay: () -> Unit,
+    onShuffle: () -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showBack) {
+            TextButton(onClick = onBack) { Text("Back") }
+        }
+        Text(
+            title,
+            style = if (layout.isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 8.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        TextButton(onClick = onPlay, enabled = tracks.isNotEmpty()) { Text("Play") }
+        TextButton(onClick = onShuffle, enabled = tracks.isNotEmpty()) { Text("Shuffle") }
+    }
+}
+
+@Composable
+private fun EmptyLibraryMessage(message: String) {
+    val layout = LocalCadenceLayout.current
+    Text(
+        message,
+        modifier = Modifier.padding(layout.screenPadding.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+    )
+}
+
+private fun folderEmptyMessage(state: LibraryUiState): String = when {
+    state.scanning -> "Scanning folders…"
+    state.tracks.isEmpty() -> "No songs in the library"
+    state.folders.isEmpty() && state.folderTree.trackCount == 0 -> "Loading folders…"
+    else -> "No folders found"
+}
+
 private fun findNode(node: FolderNode, path: String): FolderNode? {
-    if (path.isBlank() || node.path == path) return node
+    val target = FolderPaths.normalize(path)
+    if (target.isBlank() || FolderPaths.normalize(node.path) == target) return node
     node.children.forEach { child ->
-        findNode(child, path)?.let { return it }
+        findNode(child, target)?.let { return it }
     }
     return null
 }
@@ -365,18 +1377,35 @@ private fun findNode(node: FolderNode, path: String): FolderNode? {
 private fun PlaylistPane(
     state: LibraryUiState,
     viewModel: MainViewModel,
+    query: String,
     onOpen: (String, List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
-    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-        item {
-            Text(
-                "Smart playlists",
-                modifier = Modifier.padding(layout.screenPadding.dp),
-                style = MaterialTheme.typography.titleMedium,
-            )
+    val smartKinds = remember(query) {
+        SmartPlaylistKind.entries.filter { kind ->
+            val label = kind.name.lowercase().replace('_', ' ').replaceFirstChar { it.titlecase() }
+            ListSearch.matchesName(query, label)
         }
-        items(SmartPlaylistKind.entries) { kind ->
+    }
+    val playlists = remember(state.playlists, query) {
+        if (query.isEmpty()) state.playlists
+        else state.playlists.filter { ListSearch.matchesName(query, it.name) }
+    }
+    if (query.isNotEmpty() && smartKinds.isEmpty() && playlists.isEmpty()) {
+        EmptyLibraryMessage("No matches")
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
+        if (smartKinds.isNotEmpty()) {
+            item {
+                Text(
+                    "Smart playlists",
+                    modifier = Modifier.padding(layout.screenPadding.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+        }
+        items(smartKinds) { kind ->
             val label = kind.name.lowercase().replace('_', ' ').replaceFirstChar { it.titlecase() }
             Text(
                 label,
@@ -388,14 +1417,16 @@ private fun PlaylistPane(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        item {
-            Text(
-                "Your playlists",
-                modifier = Modifier.padding(layout.screenPadding.dp),
-                style = MaterialTheme.typography.titleMedium,
-            )
+        if (playlists.isNotEmpty() || query.isEmpty()) {
+            item {
+                Text(
+                    "Your playlists",
+                    modifier = Modifier.padding(layout.screenPadding.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
         }
-        items(state.playlists, key = { it.id }) { playlist ->
+        items(playlists, key = { it.id }) { playlist ->
             Row(
                 Modifier
                     .fillMaxWidth()

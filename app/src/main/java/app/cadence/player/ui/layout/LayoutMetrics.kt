@@ -94,6 +94,36 @@ data class CadenceLayoutMetrics(
     val miniPlayerButton: Float
         get() = if (isExtraCompact) 40f else 48f
 
+    val miniPlayerHeight: Float
+        get() = maxOf(miniPlayerArt, miniPlayerButton) + miniPlayerPadding * 2f + 2f
+
+    val searchIconSize: Float
+        get() = when (density) {
+            DensityTier.EXTRA_COMPACT -> 40f
+            DensityTier.COMPACT -> 42f
+            DensityTier.REGULAR -> 44f
+        }
+
+    val miniPlayerBarHeight: Float
+        get() = when (density) {
+            DensityTier.EXTRA_COMPACT -> 48f
+            DensityTier.COMPACT -> 50f
+            DensityTier.REGULAR -> 52f
+        }
+
+    val miniPlayerBarArt: Float
+        get() = miniPlayerBarHeight - 12f
+
+    fun controlLineHeight(hasPlayer: Boolean, hasSearch: Boolean, searchExpanded: Boolean = false): Float {
+        val player = if (hasPlayer) miniPlayerBarHeight else 0f
+        val search = when {
+            searchExpanded -> inListSearchHeight
+            hasSearch -> searchIconSize
+            else -> 0f
+        }
+        return maxOf(player, search)
+    }
+
     val showMiniPlayerOpenLabel: Boolean get() = density == DensityTier.REGULAR
 
     val topBarHeight: Float
@@ -117,12 +147,48 @@ data class CadenceLayoutMetrics(
             DensityTier.REGULAR -> 42f
         }
 
+    val inListSearchHeight: Float
+        get() = when (density) {
+            DensityTier.EXTRA_COMPACT -> 34f
+            DensityTier.COMPACT -> 36f
+            DensityTier.REGULAR -> 40f
+        }
+
     val navBarHeight: Float
         get() = when (density) {
             DensityTier.EXTRA_COMPACT -> 52f
             DensityTier.COMPACT -> 56f
             DensityTier.REGULAR -> 64f
         }
+
+    val floatingNavButtonSize: Float
+        get() = if (isCompact) 40f else 48f
+
+    val floatingNavGlyphSize: Float
+        get() = if (isCompact) 20f else 22f
+
+    val floatingNavSpacing: Float
+        get() = if (isCompact) 2f else 4f
+
+    val floatingNavColumnHeight: Float
+        get() = floatingNavButtonSize * 4f + floatingNavSpacing * 3f
+
+    val floatingNavListClearance: Float
+        get() = 16f
+
+    fun bottomIconCapacity(availableWidthDp: Float): Int =
+        (availableWidthDp / floatingNavButtonSize).toInt().coerceAtLeast(0)
+
+    fun libraryTabsOnBottom(
+        availableWidthDp: Float,
+        tabCount: Int,
+        dividerDp: Float = 8f,
+        destinationCount: Int = 4,
+    ): Int {
+        val reserved = floatingNavButtonSize * destinationCount + dividerDp
+        val remaining = (availableWidthDp - reserved).coerceAtLeast(0f)
+        return minOf(tabCount, (remaining / floatingNavButtonSize).toInt().coerceAtLeast(0))
+    }
 
     val navBarIconSize: Float
         get() = when (density) {

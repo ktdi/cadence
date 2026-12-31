@@ -14,6 +14,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import app.cadence.player.ui.components.AlbumArtLoader
+import java.io.ByteArrayOutputStream
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import app.cadence.player.CadenceApp
@@ -84,6 +86,7 @@ class PlaybackService : MediaLibraryService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        setMediaNotificationProvider(CadenceMediaNotificationProvider(this))
         session = MediaLibrarySession.Builder(this, player, libraryCallback)
             .setSessionActivity(activityIntent)
             .build()
@@ -377,22 +380,39 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun Track.toMediaItem(): MediaItem =
-        MediaItem.Builder()
+    private fun Track.toMediaItem(): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(PlaybackNotificationPolicy.title(title))
+            .setArtist(PlaybackNotificationPolicy.artist(artist))
+            .setDisplayTitle(PlaybackNotificationPolicy.title(title))
+            .setAlbumTitle(album)
+            .setAlbumArtist(albumArtist)
+            .setGenre(genre)
+            .setIsPlayable(true)
+            .setIsBrowsable(false)
+        notificationArtwork()?.let { bytes ->
+            metadata.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+        }
+        return MediaItem.Builder()
             .setMediaId(id.toString())
             .setUri(uri)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist(artist)
-                    .setAlbumTitle(album)
-                    .setAlbumArtist(albumArtist)
-                    .setGenre(genre)
-                    .setIsPlayable(true)
-                    .setIsBrowsable(false)
-                    .build(),
-            )
+            .setMediaMetadata(metadata.build())
             .build()
+    }
+
+    private fun Track.notificationArtwork(): ByteArray? {
+        val size = PlaybackNotificationPolicy.artworkSizePx()
+        val bitmap = AlbumArtLoader.load(albumId, uri, size, thumbnail = true) ?: return null
+        val scaled = if (bitmap.width > size || bitmap.height > size) {
+            android.graphics.Bitmap.createScaledBitmap(bitmap, size, size, true)
+        } else {
+            bitmap
+        }
+        return ByteArrayOutputStream().use { out ->
+            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+            out.toByteArray()
+        }
+    }
 
     companion object {
         const val ACTION_RELOAD_QUEUE = "reload_queue"

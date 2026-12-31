@@ -4,12 +4,13 @@ import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
+import app.cadence.player.domain.FolderPaths
 import app.cadence.player.domain.Track
 import app.cadence.player.domain.TrackFingerprint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 class MediaStoreScanner(private val context: Context) {
     suspend fun scanFingerprints(): List<TrackFingerprint> = withContext(Dispatchers.IO) {
@@ -86,22 +87,25 @@ class MediaStoreScanner(private val context: Context) {
             val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
             val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
             val composerCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.COMPOSER)
+            val displayNameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
             val albumArtistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
             val genreCol = cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
             val discCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISC_NUMBER)
             val relativeCol = cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+            val volumeCol = cursor.getColumnIndex(MediaStore.Audio.Media.VOLUME_NAME)
             val bitrateCol = cursor.getColumnIndex(MediaStore.Audio.Media.BITRATE)
+            val volumeRoots = volumeRoots()
 
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
-                val path = cursor.getString(dataCol).orEmpty()
+                val dataPath = cursor.getString(dataCol).orEmpty()
                 val relative = if (relativeCol >= 0) cursor.getString(relativeCol).orEmpty() else ""
-                val folderPath = when {
-                    path.isNotBlank() -> File(path).parent.orEmpty()
-                    relative.isNotBlank() -> relative.trimEnd('/')
-                    else -> ""
-                }
-                val folderName = folderPath.substringAfterLast('/').ifBlank { folderPath }
+                val volumeName = if (volumeCol >= 0) cursor.getString(volumeCol).orEmpty() else ""
+                val displayName = if (displayNameCol >= 0) cursor.getString(displayNameCol).orEmpty() else ""
+                val volumeRoot = volumeRoots[volumeName] ?: volumeRoots[MediaStore.VOLUME_EXTERNAL_PRIMARY].orEmpty()
+                val path = FolderPaths.filePath(dataPath, relative, displayName, volumeRoot)
+                val folderPath = FolderPaths.fromMediaStore(dataPath.ifBlank { path }, relative, volumeRoot)
+                val folderName = FolderPaths.name(folderPath).ifBlank { "Music" }
                 val rawTrack = cursor.getInt(trackCol)
                 val trackNumber = if (rawTrack >= 1000) rawTrack % 1000 else rawTrack
                 val discNumber = when {
@@ -155,15 +159,57 @@ class MediaStoreScanner(private val context: Context) {
             MediaStore.Audio.Media.MIME_TYPE,
             MediaStore.Audio.Media.DATA,
             MediaStore.Audio.Media.COMPOSER,
+            MediaStore.Audio.Media.DISPLAY_NAME,
         )
+        if (Build.VERSION.SDK_INT >= 29) {
+            projection += MediaStore.Audio.Media.RELATIVE_PATH
+            projection += MediaStore.Audio.Media.VOLUME_NAME
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             projection += MediaStore.Audio.Media.ALBUM_ARTIST
             projection += MediaStore.Audio.Media.GENRE
             projection += MediaStore.Audio.Media.DISC_NUMBER
-            projection += MediaStore.Audio.Media.RELATIVE_PATH
             projection += MediaStore.Audio.Media.BITRATE
         }
         return projection.toTypedArray()
+    }
+
+    private fun volumeRoots(): Map<String, String> {
+        val roots = linkedMapOf<String, String>()
+        val primary = Environment.getExternalStorageDirectory()?.absolutePath.orEmpty()
+        if (primary.isNotBlank()) {
+            roots[MediaStore.VOLUME_EXTERNAL] = primary
+            roots[MediaStore.VOLUME_EXTERNAL_PRIMARY] = primary
+        }
+        val storageRoots = context.getExternalFilesDirs(null).orEmpty().mapNotNull { dir ->
+            val path = dir?.absolutePath ?: return@mapNotNull null
+            val marker = "/Android/"
+            if (marker in path) path.substringBefore(marker) else null
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            MediaStore.getExternalVolumeNames(context).forEach { volume ->
+                if (volume.equals(MediaStore.VOLUME_EXTERNAL_PRIMARY, ignoreCase = true)) {
+                    if (primary.isNotBlank()) roots[volume] = primary
+                } else {
+                    val match = storageRoots.firstOrNull { root ->
+                        root.contains(volume, ignoreCase = true)
+                    }
+                    if (match != null) roots[volume] = match
+                }
+            }
+        } else {
+            storageRoots.forEachIndexed { index, root ->
+                if (index == 0 && primary.isNotBlank()) {
+                    roots.putIfAbsent(MediaStore.VOLUME_EXTERNAL, primary)
+                } else {
+                    roots.putIfAbsent(root.substringAfterLast('/'), root)
+                }
+            }
+        }
+        storageRoots.forEach { root ->
+            roots.putIfAbsent(root.substringAfterLast('/').lowercase(), root)
+        }
+        return roots
     }
 
     private fun audioCollection(): Uri =

@@ -65,6 +65,25 @@ data class LibraryTabLayout(
         }
     }
 
+    fun withVisibleOrder(visibleOrder: List<LibraryTab>): LibraryTabLayout {
+        val layout = normalized()
+        val visible = layout.visibleTabs()
+        if (visibleOrder.size != visible.size || visibleOrder.toSet() != visible.toSet()) return layout
+        val nextVisible = visibleOrder.iterator()
+        val nextOrder = layout.order.map { tab ->
+            if (tab in layout.hidden) tab else nextVisible.next()
+        }
+        return layout.copy(order = nextOrder).normalized()
+    }
+
+    fun reorderVisible(from: Int, to: Int): LibraryTabLayout {
+        val visible = visibleTabs().toMutableList()
+        if (from !in visible.indices || to !in visible.indices || from == to) return normalized()
+        val item = visible.removeAt(from)
+        visible.add(to, item)
+        return withVisibleOrder(visible)
+    }
+
     fun move(tab: LibraryTab, delta: Int): LibraryTabLayout {
         val layout = normalized()
         val from = layout.order.indexOf(tab)

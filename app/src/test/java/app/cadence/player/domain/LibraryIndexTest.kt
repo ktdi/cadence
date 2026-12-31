@@ -40,7 +40,33 @@ class LibraryIndexTest {
 
         val folders = albumsOnly.withTab(LibraryTab.FOLDERS)
         assertThat(folders.folderTree.trackCount).isEqualTo(3)
+        assertThat(folders.folders.map { it.path }).containsExactly("Music/Ann", "Music/Bob/Live")
         assertThat(folders.withAllTabs().genres.map { it.name }).containsExactly("Jazz", "Rock")
+    }
+
+    @Test
+    fun tracksInFolderMatchAbsolutePathsUsedByTheTree() {
+        val absolute = listOf(
+            track(1, "Alpha", "Ann", "First", "Rock", "/storage/emulated/0/Music/Ann", albumId = 1),
+            track(2, "Beta", "Ann", "First", "Rock", "/storage/emulated/0/Music/Ann", albumId = 1),
+            track(3, "Gamma", "Bob", "Second", "Jazz", "/storage/emulated/0/Music/Bob/Live", albumId = 2),
+        )
+        val index = LibraryIndex.from(absolute)
+        val folder = "/storage/emulated/0/Music/Ann"
+        assertThat(index.tracksDirectlyInFolder(folder).map { it.id }).containsExactly(1L, 2L)
+        assertThat(index.tracksInFolder("/storage/emulated/0/Music").map { it.id }).containsExactly(1L, 2L, 3L)
+        assertThat(index.tracksInFolder("storage/emulated/0/Music/Ann")).isEmpty()
+        assertThat(index.folderTree.children.single().path).isEqualTo("/storage/emulated/0")
+        assertThat(index.tracksDirectlyInFolder("/storage/emulated/0/Music/Bob/Live").map { it.id }).containsExactly(3L)
+    }
+
+    @Test
+    fun folderPlayUsesDirectTracksInFlatModeAndNestedTracksInTreeMode() {
+        val index = LibraryIndex.from(tracks)
+        assertThat(index.tracksForFolderPlayback("Music/Bob", includeSubfolders = false)).isEmpty()
+        assertThat(index.tracksForFolderPlayback("Music/Bob", includeSubfolders = true).map { it.id }).containsExactly(3L)
+        assertThat(index.tracksForFolderPlayback("Music/Ann", includeSubfolders = false).map { it.id }).containsExactly(1L, 2L)
+        assertThat(index.tracksForFolderPlayback("Music/Ann", includeSubfolders = true).map { it.id }).containsExactly(1L, 2L)
     }
 
     private fun track(

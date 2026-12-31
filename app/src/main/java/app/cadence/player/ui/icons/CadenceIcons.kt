@@ -80,6 +80,42 @@ object CadenceIcons {
             "M7,7h10v3l4,-4 -4,-4v3L5,5v6h2L7,7zM17,17L7,17v-3l-4,4 4,4v-3h12v-6h-2v4zM13,15L13,9h-1l-2,1v1h1.5v4L13,15z",
         )
     }
+    val Close: ImageVector by lazy {
+        materialIcon(
+            "Close",
+            "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z",
+        )
+    }
+    val Filter: ImageVector by lazy {
+        materialIcon(
+            "Filter",
+            "M10,18h4v-2h-4v2zM3,6v2h18V6H3zm3,7h12v-2H6v2z",
+        )
+    }
+    val Folder: ImageVector by lazy {
+        materialIcon(
+            "Folder",
+            "M10,4H4c-1.1,0-1.99.9-1.99,2L2,18c0,1.1.9,2,2,2h16c1.1,0,2-.9,2-2V8c0-1.1-.9-2-2-2h-8l-2-2z",
+        )
+    }
+    val Album: ImageVector by lazy {
+        materialIcon(
+            "Album",
+            "M12,2C6.48,2,2,6.48,2,12s4.48,10,10,10,10-4.48,10-10S17.52,2,12,2zm0,14.5c-2.49,0-4.5-2.01-4.5-4.5S9.51,7.5,12,7.5s4.5,2.01,4.5,4.5-2.01,4.5-4.5,4.5zm0-5.5c-.55,0-1,.45-1,1s.45,1,1,1,1-.45,1-1-.45-1-1-1z",
+        )
+    }
+    val Person: ImageVector by lazy {
+        materialIcon(
+            "Person",
+            "M12,12c2.21,0,4-1.79,4-4s-1.79-4-4-4-4,1.79-4,4,1.79,4,4,4zm0,2c-2.67,0-8,1.34-8,4v2h16v-2c0-2.66-5.33-4-8-4z",
+        )
+    }
+    val Label: ImageVector by lazy {
+        materialIcon(
+            "Label",
+            "M17.63,5.84C17.27,5.33,16.67,5,16,5L5,5.01C3.9,5.01,3,5.9,3,7v10c0,1.1.9,1.99,2,1.99L16,19c.67,0,1.27-.33,1.63-.84L22,12l-4.37-6.16z",
+        )
+    }
     val Tune: ImageVector by lazy {
         materialIcon(
             "Tune",

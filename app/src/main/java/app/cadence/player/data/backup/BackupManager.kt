@@ -12,7 +12,10 @@ import app.cadence.player.data.db.QueueEntity
 import app.cadence.player.data.db.QueueItemEntity
 import app.cadence.player.data.prefs.CadenceSettings
 import app.cadence.player.data.prefs.UserPreferences
+import app.cadence.player.domain.DestinationOrder
+import app.cadence.player.domain.LibraryBrowseLayouts
 import app.cadence.player.domain.LibraryTabLayout
+import app.cadence.player.domain.LibraryTabPositionSetting
 import app.cadence.player.domain.RepeatMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -232,6 +235,13 @@ object SettingsBackupCodec {
             .put("eqEnabled", settings.eqEnabled)
             .put("libraryTabOrder", JSONArray(tabs.order.map { it.name }))
             .put("hiddenLibraryTabs", JSONArray(tabs.order.filter { it in tabs.hidden }.map { it.name }))
+            .put("albumBrowseLayout", settings.libraryBrowseLayouts.albums.name)
+            .put("artistBrowseLayout", settings.libraryBrowseLayouts.artists.name)
+            .put("albumArtistBrowseLayout", settings.libraryBrowseLayouts.albumArtists.name)
+            .put("genreBrowseLayout", settings.libraryBrowseLayouts.genres.name)
+            .put("libraryTabPosition", settings.libraryTabPosition.name)
+            .put("destinationOrder", JSONArray(settings.destinationOrder.normalized().order.map { it.name }))
+            .put("hiddenDestinations", JSONArray(settings.destinationOrder.normalized().hidden.map { it.name }))
     }
 
     fun apply(current: CadenceSettings, obj: JSONObject): CadenceSettings {
@@ -253,6 +263,30 @@ object SettingsBackupCodec {
             replayGainEnabled = obj.optBoolean("replayGainEnabled", current.replayGainEnabled),
             eqEnabled = obj.optBoolean("eqEnabled", current.eqEnabled),
             libraryTabs = restoredTabs,
+            libraryBrowseLayouts = LibraryBrowseLayouts.restore(
+                current = current.libraryBrowseLayouts,
+                albums = obj.optString("albumBrowseLayout").takeIf { obj.has("albumBrowseLayout") },
+                artists = obj.optString("artistBrowseLayout").takeIf { obj.has("artistBrowseLayout") },
+                albumArtists = obj.optString("albumArtistBrowseLayout").takeIf { obj.has("albumArtistBrowseLayout") },
+                genres = obj.optString("genreBrowseLayout").takeIf { obj.has("genreBrowseLayout") },
+                hasAlbums = obj.has("albumBrowseLayout"),
+                hasArtists = obj.has("artistBrowseLayout"),
+                hasAlbumArtists = obj.has("albumArtistBrowseLayout"),
+                hasGenres = obj.has("genreBrowseLayout"),
+            ),
+            destinationOrder = if (obj.has("destinationOrder") || obj.has("hiddenDestinations")) {
+                DestinationOrder.fromBackup(
+                    names = obj.optJSONArray("destinationOrder")?.toStringList(),
+                    hiddenNames = obj.optJSONArray("hiddenDestinations")?.toStringList(),
+                )
+            } else {
+                current.destinationOrder.normalized()
+            },
+            libraryTabPosition = LibraryTabPositionSetting.restore(
+                current = current.libraryTabPosition,
+                raw = obj.optString("libraryTabPosition").takeIf { obj.has("libraryTabPosition") },
+                present = obj.has("libraryTabPosition"),
+            ),
         )
     }
 

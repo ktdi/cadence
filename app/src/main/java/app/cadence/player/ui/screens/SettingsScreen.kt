@@ -22,9 +22,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -41,11 +41,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.HeadsetAction
+import app.cadence.player.domain.LibraryBrowseLayout
+import app.cadence.player.domain.LibraryBrowseLayouts
+import app.cadence.player.domain.Destination
 import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.ThemeMode
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
+import app.cadence.player.ui.layout.LocalBottomChrome
 import app.cadence.player.ui.layout.LocalCadenceLayout
+import app.cadence.player.ui.layout.listBottomClearance
 import app.cadence.player.ui.theme.AccentChoices
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -53,6 +58,8 @@ import app.cadence.player.ui.theme.AccentChoices
 fun SettingsScreen(
     state: LibraryUiState,
     viewModel: MainViewModel,
+    onExportQueue: () -> Unit = {},
+    onOpenFolderFilters: () -> Unit = {},
 ) {
     val backupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let(viewModel::exportBackup)
@@ -65,9 +72,20 @@ fun SettingsScreen(
     }
     val layout = LocalCadenceLayout.current
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(layout.screenPadding.dp),
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(layout.screenPadding.dp)
+            .padding(bottom = listBottomClearance(LocalBottomChrome.current)),
         verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 10.dp else 14.dp),
     ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(onClick = onOpenFolderFilters) { Text("Folder filters") }
+            FilledTonalButton(onClick = onExportQueue) { Text("Export queue") }
+        }
         Text("Appearance", style = MaterialTheme.typography.titleLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ThemeMode.entries.forEach { mode ->
@@ -91,6 +109,7 @@ fun SettingsScreen(
         }
         Text("Library", style = MaterialTheme.typography.titleLarge)
         LibraryTabsSettings(state, viewModel)
+        LibraryLayoutSettings(state, viewModel)
         Text("Minimum duration ${(state.settings.minDurationMs / 1000)}s")
         Slider(
             value = state.settings.minDurationMs.toFloat(),
@@ -101,31 +120,6 @@ fun SettingsScreen(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FilterChip(state.settings.folderBrowseMode == FolderBrowseMode.TREE, { viewModel.setFolderMode(FolderBrowseMode.TREE) }, label = { Text("Folder tree") })
             FilterChip(state.settings.folderBrowseMode == FolderBrowseMode.FLAT, { viewModel.setFolderMode(FolderBrowseMode.FLAT) }, label = { Text("Flat folders") })
-        }
-        Text("Folder filters", style = MaterialTheme.typography.titleMedium)
-        Text("Tap a folder to exclude it from the library. Tap again to include it.", style = MaterialTheme.typography.bodySmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            state.folders.take(40).forEach { folder ->
-                val excluded = folder.path in state.settings.excludedFolders
-                FilterChip(
-                    selected = excluded,
-                    onClick = {
-                        viewModel.updateSettings { settings ->
-                            val next = settings.excludedFolders.toMutableSet()
-                            if (!next.add(folder.path)) next.remove(folder.path)
-                            settings.copy(excludedFolders = next)
-                        }
-                        viewModel.rescan()
-                    },
-                    label = {
-                        Text(
-                            if (excluded) "Excluded · ${folder.name}" else folder.name,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                )
-            }
         }
         Text("Playback", style = MaterialTheme.typography.titleLarge)
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -152,6 +146,47 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryLayoutSettings(
+    state: LibraryUiState,
+    viewModel: MainViewModel,
+) {
+    val layout = LocalCadenceLayout.current
+    Column(verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 4.dp else 6.dp)) {
+        Text("Library layout", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Choose a two-column grid or a one-per-row list for Albums, Artists, Album artists, and Genres.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+        LibraryBrowseLayouts.GRID_TABS.forEach { tab ->
+            val selected = state.settings.libraryBrowseLayouts.layoutFor(tab)
+            Text(tab.label, style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(
+                    selected = selected == LibraryBrowseLayout.GRID,
+                    onClick = {
+                        viewModel.updateSettings { settings ->
+                            settings.copy(libraryBrowseLayouts = settings.libraryBrowseLayouts.withLayout(tab, LibraryBrowseLayout.GRID))
+                        }
+                    },
+                    label = { Text("Grid") },
+                )
+                FilterChip(
+                    selected = selected == LibraryBrowseLayout.LIST,
+                    onClick = {
+                        viewModel.updateSettings { settings ->
+                            settings.copy(libraryBrowseLayouts = settings.libraryBrowseLayouts.withLayout(tab, LibraryBrowseLayout.LIST))
+                        }
+                    },
+                    label = { Text("List") },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun LibraryTabsSettings(
     state: LibraryUiState,
@@ -163,22 +198,29 @@ private fun LibraryTabsSettings(
     Column(verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 4.dp else 6.dp)) {
         Text("Library Tabs", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Show, hide, and reorder Songs, Folders, Albums, Artists, Album artists, Genres, and Playlists. At least one tab stays visible.",
+            "Show or hide Songs, Folders, Albums, Artists, Album artists, Genres, Playlists, Search, and Queues. Long-press and drag icons on the bottom row to reorder them. At least one library tab stays visible.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
         )
-        tabs.order.forEachIndexed { index, tab ->
+        tabs.order.forEach { tab ->
             LibraryTabSettingsRow(
-                tab = tab,
+                label = tab.label,
                 visible = tab !in tabs.hidden,
                 canHide = tabs.canHide(tab),
-                canMoveUp = index > 0,
-                canMoveDown = index < tabs.order.lastIndex,
                 compact = layout.isCompact,
                 minHeight = layout.settingsTabRowMinHeight,
                 onVisible = { viewModel.setLibraryTabVisible(tab, it) },
-                onMoveUp = { viewModel.moveLibraryTab(tab, -1) },
-                onMoveDown = { viewModel.moveLibraryTab(tab, 1) },
+            )
+        }
+        state.settings.destinationOrder.normalized().order.forEach { destination ->
+            val locked = destination == Destination.LIBRARY || destination == Destination.SETTINGS
+            LibraryTabSettingsRow(
+                label = destination.label,
+                visible = locked || state.settings.destinationOrder.isVisible(destination),
+                canHide = !locked,
+                compact = layout.isCompact,
+                minHeight = layout.settingsTabRowMinHeight,
+                onVisible = { viewModel.setDestinationVisible(destination, it) },
             )
         }
         if (visibleCount == 1) {
@@ -194,16 +236,12 @@ private fun LibraryTabsSettings(
 
 @Composable
 private fun LibraryTabSettingsRow(
-    tab: LibraryTab,
+    label: String,
     visible: Boolean,
     canHide: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
     compact: Boolean,
     minHeight: Float,
     onVisible: (Boolean) -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
 ) {
     Column(
         Modifier
@@ -218,7 +256,7 @@ private fun LibraryTabSettingsRow(
         ) {
             Column(Modifier.weight(1f).widthIn(min = 0.dp)) {
                 Text(
-                    tab.label,
+                    label,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -237,28 +275,6 @@ private fun LibraryTabSettingsRow(
                 },
                 enabled = !visible || canHide,
             )
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(
-                onClick = onMoveUp,
-                enabled = canMoveUp,
-                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-            ) {
-                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Move Up", maxLines = 1)
-            }
-            TextButton(
-                onClick = onMoveDown,
-                enabled = canMoveDown,
-                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-            ) {
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Move Down", maxLines = 1)
-            }
         }
     }
 }
