@@ -69,7 +69,11 @@ fun SettingsScreen(
     }
     val layout = LocalCadenceLayout.current
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(layout.screenPadding.dp),
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(layout.screenPadding.dp)
+            .padding(bottom = layout.floatingNavListClearance.dp),
         verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 10.dp else 14.dp),
     ) {
         Text("Appearance", style = MaterialTheme.typography.titleLarge)

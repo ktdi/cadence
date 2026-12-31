@@ -93,6 +93,26 @@ class LayoutMetricsTest {
         assertThat(regular.navBarHeight).isLessThan(80f)
         assertThat(compact.libraryTabRowHeight).isLessThan(regular.libraryTabRowHeight)
         assertThat(regular.libraryTabRowHeight).isLessThan(48f)
+        assertThat(compact.floatingNavButtonSize).isAtLeast(40f)
+        assertThat(regular.floatingNavButtonSize).isAtMost(48f)
+    }
+
+    @Test
+    fun floatingNavButtonsKeepTouchTargetsAndClearTheIndexBar() {
+        val threeInch = CadenceLayout.metrics(280f, 480f)
+        val fourInch = CadenceLayout.metrics(360f, 640f)
+        val landscape = CadenceLayout.metrics(640f, 360f)
+        listOf(threeInch, fourInch, landscape).forEach { metrics ->
+            assertThat(metrics.floatingNavButtonSize).isAtLeast(40f)
+            assertThat(metrics.floatingNavButtonSize).isAtMost(48f)
+            assertThat(metrics.floatingNavGlyphSize).isAtLeast(20f)
+            assertThat(metrics.floatingNavGlyphSize).isAtMost(22f)
+            assertThat(metrics.floatingNavColumnHeight).isEqualTo(
+                metrics.floatingNavButtonSize * 4f + metrics.floatingNavSpacing * 3f,
+            )
+            assertThat(metrics.floatingNavListClearance).isGreaterThan(metrics.floatingNavColumnHeight)
+        }
+        assertThat(landscape.floatingNavColumnHeight).isLessThan(landscape.heightDp)
     }
 
     @Test

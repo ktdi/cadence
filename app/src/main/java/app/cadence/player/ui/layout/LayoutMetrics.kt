@@ -131,6 +131,21 @@ data class CadenceLayoutMetrics(
             DensityTier.REGULAR -> 64f
         }
 
+    val floatingNavButtonSize: Float
+        get() = if (isCompact) 40f else 48f
+
+    val floatingNavGlyphSize: Float
+        get() = if (isCompact) 20f else 22f
+
+    val floatingNavSpacing: Float
+        get() = if (isCompact) 2f else 4f
+
+    val floatingNavColumnHeight: Float
+        get() = floatingNavButtonSize * 4f + floatingNavSpacing * 3f
+
+    val floatingNavListClearance: Float
+        get() = floatingNavColumnHeight + 12f
+
     val navBarIconSize: Float
         get() = when (density) {
             DensityTier.EXTRA_COMPACT -> 20f

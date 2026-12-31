@@ -67,7 +67,7 @@ fun FolderFilterScreen(
                 contentPadding = PaddingValues(
                     start = layout.listHorizontalPadding.dp,
                     end = layout.listHorizontalPadding.dp,
-                    bottom = 120.dp,
+                    bottom = layout.floatingNavListClearance.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 4.dp else 6.dp),
             ) {

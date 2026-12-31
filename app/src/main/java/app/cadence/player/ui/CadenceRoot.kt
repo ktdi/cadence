@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,9 +51,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.cadence.player.domain.LibraryTabPosition
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.TrackRow
@@ -109,16 +113,12 @@ private fun CadenceRootContent(
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                Column {
-                    if (state.nowPlaying.hasMedia) {
-                        MiniPlayer(state, viewModel, onExpand = { overlay = Overlay.NOW_PLAYING })
-                    }
-                    CompactBottomBar(
-                        selected = tab,
-                        onLibrary = { tab = 0 },
-                        onSearch = { tab = 1 },
-                        onQueues = { tab = 2; overlay = Overlay.QUEUES },
-                        onSettings = { tab = 3 },
+                if (state.nowPlaying.hasMedia) {
+                    MiniPlayer(
+                        state,
+                        viewModel,
+                        onExpand = { overlay = Overlay.NOW_PLAYING },
+                        modifier = Modifier.navigationBarsPadding(),
                     )
                 }
             },
@@ -182,6 +182,26 @@ private fun CadenceRootContent(
                             }
                         }
                     }
+                }
+                if (hasPermission && overlay == Overlay.NONE) {
+                    val libraryBottomChrome = if (
+                        tab == 0 && state.settings.libraryTabPosition == LibraryTabPosition.BOTTOM
+                    ) {
+                        layout.libraryTabRowHeight + layout.inListSearchHeight
+                    } else {
+                        0f
+                    }
+                    FloatingNavigationRail(
+                        selected = tab,
+                        onLibrary = { tab = 0 },
+                        onSearch = { tab = 1 },
+                        onQueues = { tab = 2; overlay = Overlay.QUEUES },
+                        onSettings = { tab = 3 },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .then(if (state.nowPlaying.hasMedia) Modifier else Modifier.navigationBarsPadding())
+                            .padding(end = 4.dp, bottom = 6.dp + libraryBottomChrome.dp),
+                    )
                 }
             }
         }
@@ -268,67 +288,79 @@ private fun SelectionActionsBar(
 }
 
 @Composable
-private fun CompactBottomBar(
+private fun FloatingNavigationRail(
     selected: Int,
     onLibrary: () -> Unit,
     onSearch: () -> Unit,
     onQueues: () -> Unit,
     onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val layout = LocalCadenceLayout.current
-    Surface(tonalElevation = 3.dp) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .height(layout.navBarHeight.dp)
-                .padding(vertical = layout.navBarVerticalPadding.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CompactBottomBarItem(selected == 0, "Library", CadenceIcons.LibraryMusic, onLibrary, Modifier.weight(1f))
-            CompactBottomBarItem(selected == 1, "Search", Icons.Rounded.Search, onSearch, Modifier.weight(1f))
-            CompactBottomBarItem(selected == 2, "Queues", CadenceIcons.QueueMusic, onQueues, Modifier.weight(1f))
-            CompactBottomBarItem(selected == 3, "Settings", Icons.Rounded.Settings, onSettings, Modifier.weight(1f))
-        }
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(layout.floatingNavSpacing.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        FloatingNavIcon(selected == 0, "Library", CadenceIcons.LibraryMusic, onLibrary)
+        FloatingNavIcon(selected == 1, "Search", Icons.Rounded.Search, onSearch)
+        FloatingNavIcon(selected == 2, "Queues", CadenceIcons.QueueMusic, onQueues)
+        FloatingNavIcon(selected == 3, "Settings", Icons.Rounded.Settings, onSettings)
     }
 }
 
 @Composable
-private fun CompactBottomBarItem(
+private fun FloatingNavIcon(
     selected: Boolean,
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val layout = LocalCadenceLayout.current
-    val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-    Column(
-        modifier
-            .fillMaxSize()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    val tint = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+    }
+    val halo = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) {
+        Color.Black.copy(alpha = 0.55f)
+    } else {
+        Color.White.copy(alpha = 0.7f)
+    }
+    Box(
+        Modifier
+            .size(layout.floatingNavButtonSize.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(layout.navBarIconSize.dp))
-        Text(
-            label,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = if (layout.isCompact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = halo,
+            modifier = Modifier
+                .size(layout.floatingNavGlyphSize.dp)
+                .offset(x = 0.6.dp, y = 0.6.dp),
+        )
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(layout.floatingNavGlyphSize.dp),
         )
     }
 }
 
 @Composable
-private fun MiniPlayer(state: LibraryUiState, viewModel: MainViewModel, onExpand: () -> Unit) {
+private fun MiniPlayer(
+    state: LibraryUiState,
+    viewModel: MainViewModel,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val layout = LocalCadenceLayout.current
     var dx by remember { mutableFloatStateOf(0f) }
     var dy by remember { mutableFloatStateOf(0f) }
-    Surface(tonalElevation = 6.dp, shadowElevation = 8.dp) {
+    Surface(modifier = modifier, tonalElevation = 6.dp, shadowElevation = 8.dp) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -411,7 +443,9 @@ private fun SearchPane(
             }
         }
         val songs = state.searchResults.songs
-        androidx.compose.foundation.lazy.LazyColumn {
+        androidx.compose.foundation.lazy.LazyColumn(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = layout.floatingNavListClearance.dp),
+        ) {
             items(songs.size, key = { songs[it].id }, contentType = { "track" }) { index ->
                 val track = songs[index]
                 TrackRow(

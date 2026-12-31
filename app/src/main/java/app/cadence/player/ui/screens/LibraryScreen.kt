@@ -487,7 +487,7 @@ private fun ArtistAlbumDetail(
     val layout = LocalCadenceLayout.current
     val sections = remember(tracks) { ArtistAlbumGrouping.sections(tracks) }
     val indexById = remember(tracks) { tracks.mapIndexed { index, track -> track.id to index }.toMap() }
-    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp)) {
         sections.forEach { section ->
             item(key = "album-${section.albumId}-${section.name}") {
                 Row(
@@ -556,7 +556,8 @@ private fun TrackList(
     viewModel: MainViewModel,
     onEditTags: (List<Track>) -> Unit,
 ) {
-    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+    val layout = LocalCadenceLayout.current
+    LazyColumn(contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp)) {
         itemsIndexed(tracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
             TrackRow(
                 track = track,
@@ -586,7 +587,7 @@ private fun AlbumGrid(
 ) {
     val layout = LocalCadenceLayout.current
     if (listLayout) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp)) {
             items(albums, key = { it.albumId }, contentType = { "album" }) { album ->
                 LibraryListRow(
                     title = album.name,
@@ -604,7 +605,7 @@ private fun AlbumGrid(
             start = layout.listHorizontalPadding.dp,
             end = layout.listHorizontalPadding.dp,
             top = 8.dp,
-            bottom = 120.dp,
+            bottom = layout.floatingNavListClearance.dp,
         ),
         horizontalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
@@ -666,7 +667,7 @@ private fun ArtistGrid(
                 if (listLayout) {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(bottom = 120.dp),
+                        contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp),
                     ) {
                         itemsIndexed(artists, key = { _, artist -> artist.name }, contentType = { _, _ -> "artist" }) { _, artist ->
                             LibraryListRow(
@@ -686,7 +687,7 @@ private fun ArtistGrid(
                             start = layout.listHorizontalPadding.dp,
                             end = layout.listHorizontalPadding.dp,
                             top = 8.dp,
-                            bottom = 120.dp,
+                            bottom = layout.floatingNavListClearance.dp,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -718,6 +719,7 @@ private fun ArtistGrid(
                     onScrubbing = { active, letter ->
                         scrubLetter = if (active) letter else null
                     },
+                    modifier = Modifier.padding(bottom = layout.floatingNavColumnHeight.dp),
                 )
             }
         }
@@ -746,6 +748,7 @@ private fun ArtistIndexBar(
     names: List<String>,
     onLetter: (Char) -> Unit,
     onScrubbing: (Boolean, Char?) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val layout = LocalCadenceLayout.current
     val density = LocalDensity.current
@@ -763,7 +766,7 @@ private fun ArtistIndexBar(
     val letterSp = if (layout.isCompact) 9.sp else 11.sp
 
     Column(
-        Modifier
+        modifier
             .width(barWidth)
             .fillMaxHeight()
             .onSizeChanged { heightPx = it.height }
@@ -828,7 +831,7 @@ private fun GenreGrid(
 ) {
     val layout = LocalCadenceLayout.current
     if (listLayout) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp)) {
             itemsIndexed(genres, key = { _, genre -> genre.name }, contentType = { _, _ -> "genre" }) { _, genre ->
                 LibraryListRow(
                     title = genre.name,
@@ -846,7 +849,7 @@ private fun GenreGrid(
             start = layout.listHorizontalPadding.dp,
             end = layout.listHorizontalPadding.dp,
             top = 8.dp,
-            bottom = 120.dp,
+            bottom = layout.floatingNavListClearance.dp,
         ),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -983,7 +986,7 @@ private fun FolderPane(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 120.dp),
+                        contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp),
                     ) {
                         items(visibleFolders, key = { it.path.ifBlank { it.name } }) { folder ->
                             val displayName = StorageLabels.displayName(folder.path, folder.name, volumes)
@@ -1097,7 +1100,7 @@ private fun FolderPane(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 120.dp),
+                    contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp),
                 ) {
                     items(visibleChildren, key = { it.path }) { child ->
                         FolderRow(
@@ -1165,6 +1168,7 @@ private fun FolderIndexedList(
                     onScrubbing = { active, letter ->
                         scrubLetter = if (active) letter else null
                     },
+                    modifier = Modifier.padding(bottom = layout.floatingNavColumnHeight.dp),
                 )
             }
         }
@@ -1311,7 +1315,7 @@ private fun PlaylistPane(
         EmptyLibraryMessage("No matches")
         return
     }
-    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = layout.floatingNavListClearance.dp)) {
         if (smartKinds.isNotEmpty()) {
             item {
                 Text(
