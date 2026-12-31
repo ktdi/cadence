@@ -1,12 +1,16 @@
 package app.cadence.player.domain
 
 /**
- * A-Z section index for the Artists and Album artists lists.
- * Cadence sorts those lists by the full displayed name, so a leading "The "
- * is kept when choosing the section letter.
+ * A-Z section index for library lists.
+ * Letters follow the names in the order they are shown, so a leading "The "
+ * is kept and a track-ordered song list still jumps to the first visible match.
  */
 object ArtistIndex {
+    const val MIN_ITEMS_FOR_BAR = 15
     val LETTERS: List<Char> = ('A'..'Z') + '#'
+
+    fun shouldShowBar(itemCount: Int, minimum: Int = MIN_ITEMS_FOR_BAR): Boolean =
+        itemCount >= minimum
 
     fun sectionLetter(name: String): Char {
         val first = name.trim().firstOrNull()?.uppercaseChar() ?: return '#'

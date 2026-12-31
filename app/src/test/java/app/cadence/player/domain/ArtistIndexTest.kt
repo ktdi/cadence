@@ -41,6 +41,12 @@ class ArtistIndexTest {
     }
 
     @Test
+    fun showsTheBarOnlyWhenTheListIsLongEnough() {
+        assertThat(ArtistIndex.shouldShowBar(14)).isFalse()
+        assertThat(ArtistIndex.shouldShowBar(15)).isTrue()
+    }
+
+    @Test
     fun condensesLettersWhenTheBarIsTooShort() {
         val full = ArtistIndex.displayedLetters(400f)
         assertThat(full.filterNotNull()).containsExactlyElementsIn(ArtistIndex.LETTERS).inOrder()

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -64,6 +65,7 @@ import app.cadence.player.domain.ArtistAlbumGrouping
 import app.cadence.player.domain.ArtistGroup
 import app.cadence.player.domain.ArtistIndex
 import app.cadence.player.domain.FolderBrowseMode
+import app.cadence.player.domain.FolderIndex
 import app.cadence.player.domain.FolderNode
 import app.cadence.player.domain.FolderPaths
 import app.cadence.player.domain.GenreGroup
@@ -732,6 +734,11 @@ private fun FolderPane(
         StorageLabels.inferFromPaths(state.folders.map { it.path } + state.tracks.map { it.folderPath })
     }
     if (state.settings.folderBrowseMode == FolderBrowseMode.FLAT) {
+        val labels = remember(state.folders, volumes) {
+            FolderIndex.labels(
+                state.folders.map { StorageLabels.displayName(it.path, it.name, volumes) },
+            )
+        }
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = layout.listHorizontalPadding.dp),
@@ -750,17 +757,25 @@ private fun FolderPane(
                 EmptyLibraryMessage(folderEmptyMessage(state))
                 return
             }
-            LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-                items(state.folders, key = { it.path.ifBlank { it.name } }) { folder ->
-                    val tracks = viewModel.tracksForFolderPlayback(folder.path, includeSubfolders = false)
-                    val displayName = StorageLabels.displayName(folder.path, folder.name, volumes)
-                    FolderRow(
-                        name = displayName,
-                        subtitle = "${folder.trackCount} tracks · ${StorageLabels.displayPath(folder.path, volumes)}",
-                        playEnabled = tracks.isNotEmpty(),
-                        onOpen = { onOpenTracks(displayName, tracks) },
-                        onPlay = { viewModel.playTracks(tracks) },
-                    )
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                FolderIndexedList(labels = labels, resetKey = "flat") { listState ->
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 120.dp),
+                    ) {
+                        items(state.folders, key = { it.path.ifBlank { it.name } }) { folder ->
+                            val tracks = viewModel.tracksForFolderPlayback(folder.path, includeSubfolders = false)
+                            val displayName = StorageLabels.displayName(folder.path, folder.name, volumes)
+                            FolderRow(
+                                name = displayName,
+                                subtitle = "${folder.trackCount} tracks · ${StorageLabels.displayPath(folder.path, volumes)}",
+                                playEnabled = tracks.isNotEmpty(),
+                                onOpen = { onOpenTracks(displayName, tracks) },
+                                onPlay = { viewModel.playTracks(tracks) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -821,40 +836,106 @@ private fun FolderPane(
                 onShuffle = { viewModel.shuffleTracks(nestedTracks) },
             )
         }
+        val children = remember(node, volumes) {
+            node.children.sortedBy { StorageLabels.displayName(it.path, it.name, volumes).lowercase() }
+        }
+        val labels = remember(children, directTracks, volumes) {
+            FolderIndex.labels(
+                folderNames = children.map { StorageLabels.displayName(it.path, it.name, volumes) },
+                songTitles = directTracks.map { it.title },
+            )
+        }
         if (tree.trackCount == 0 && node.children.isEmpty() && directTracks.isEmpty()) {
             EmptyLibraryMessage(folderEmptyMessage(state))
             return
         }
-        LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-            items(
-                node.children.sortedBy { StorageLabels.displayName(it.path, it.name, volumes).lowercase() },
-                key = { it.path },
-            ) { child ->
-                val tracks = viewModel.tracksForFolderPlayback(child.path, includeSubfolders = true)
-                FolderRow(
-                    name = StorageLabels.displayName(child.path, child.name, volumes),
-                    subtitle = "${child.trackCount} tracks",
-                    playEnabled = tracks.isNotEmpty(),
-                    onOpen = { onPath(child.path) },
-                    onPlay = { viewModel.playTracks(tracks) },
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            FolderIndexedList(labels = labels, resetKey = path) { listState ->
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 120.dp),
+                ) {
+                    items(children, key = { it.path }) { child ->
+                        val tracks = viewModel.tracksForFolderPlayback(child.path, includeSubfolders = true)
+                        FolderRow(
+                            name = StorageLabels.displayName(child.path, child.name, volumes),
+                            subtitle = "${child.trackCount} tracks",
+                            playEnabled = tracks.isNotEmpty(),
+                            onOpen = { onPath(child.path) },
+                            onPlay = { viewModel.playTracks(tracks) },
+                        )
+                    }
+                    itemsIndexed(directTracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
+                        TrackRow(
+                            track = track,
+                            selected = track.id in state.selectedIds,
+                            selectionMode = state.selectionMode,
+                            favorite = track.id in state.favorites,
+                            queues = state.queues,
+                            onClick = {
+                                if (state.selectionMode) viewModel.toggleSelected(track.id) else viewModel.playTracks(directTracks, index)
+                            },
+                            onLongClick = { viewModel.enterSelection(track.id) },
+                            onPlayNext = { viewModel.playNext(listOf(track)) },
+                            onAddToQueue = { viewModel.addToQueue(listOf(track)) },
+                            onSendToQueue = { viewModel.sendToQueue(it, listOf(track)) },
+                            onFavorite = { viewModel.toggleFavorite(track.id) },
+                            onEditTags = { onEditTags(listOf(track)) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderIndexedList(
+    labels: List<String>,
+    resetKey: Any,
+    listContent: @Composable (LazyListState) -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    val listState = remember(resetKey) { LazyListState() }
+    val scope = rememberCoroutineScope()
+    var scrubLetter by remember { mutableStateOf<Char?>(null) }
+    val showBar = FolderIndex.shouldShow(labels)
+
+    fun jumpTo(letter: Char) {
+        val index = FolderIndex.indexForLetter(labels, letter) ?: return
+        scope.launch { listState.scrollToItem(index) }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                listContent(listState)
+            }
+            if (showBar) {
+                ArtistIndexBar(
+                    names = labels,
+                    onLetter = ::jumpTo,
+                    onScrubbing = { active, letter ->
+                        scrubLetter = if (active) letter else null
+                    },
                 )
             }
-            itemsIndexed(directTracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
-                TrackRow(
-                    track = track,
-                    selected = track.id in state.selectedIds,
-                    selectionMode = state.selectionMode,
-                    favorite = track.id in state.favorites,
-                    queues = state.queues,
-                    onClick = {
-                        if (state.selectionMode) viewModel.toggleSelected(track.id) else viewModel.playTracks(directTracks, index)
-                    },
-                    onLongClick = { viewModel.enterSelection(track.id) },
-                    onPlayNext = { viewModel.playNext(listOf(track)) },
-                    onAddToQueue = { viewModel.addToQueue(listOf(track)) },
-                    onSendToQueue = { viewModel.sendToQueue(it, listOf(track)) },
-                    onFavorite = { viewModel.toggleFavorite(track.id) },
-                    onEditTags = { onEditTags(listOf(track)) },
+        }
+        scrubLetter?.let { letter ->
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .size(if (layout.isCompact) 56.dp else 72.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    letter.toString(),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (layout.isCompact) 28.sp else 36.sp,
                 )
             }
         }
