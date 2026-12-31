@@ -110,9 +110,11 @@ class LayoutMetricsTest {
             assertThat(metrics.floatingNavColumnHeight).isEqualTo(
                 metrics.floatingNavButtonSize * 4f + metrics.floatingNavSpacing * 3f,
             )
-            assertThat(metrics.floatingNavListClearance).isGreaterThan(metrics.floatingNavColumnHeight)
+            assertThat(metrics.floatingNavListClearance).isGreaterThan(0f)
         }
         assertThat(landscape.floatingNavColumnHeight).isLessThan(landscape.heightDp)
+        assertThat(threeInch.libraryTabColumnSpacing(120f, tabCount = 7)).isEqualTo(0f)
+        assertThat(fourInch.libraryTabColumnSpacing(640f, tabCount = 7)).isEqualTo(fourInch.floatingNavSpacing)
     }
 
     @Test

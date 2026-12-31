@@ -90,7 +90,6 @@ import app.cadence.player.domain.GenreGroup
 import app.cadence.player.domain.LibraryBrowseLayout
 import app.cadence.player.domain.ListSearch
 import app.cadence.player.domain.LibraryTab
-import app.cadence.player.domain.LibraryTabPosition
 import app.cadence.player.domain.StorageLabels
 import app.cadence.player.domain.SmartPlaylistKind
 import app.cadence.player.domain.Track
@@ -109,18 +108,16 @@ fun LibraryScreen(
     state: LibraryUiState,
     viewModel: MainViewModel,
     onExportQueue: () -> Unit = {},
+    showFolderFilters: Boolean = false,
+    onShowFolderFilters: (Boolean) -> Unit = {},
     onEditTags: (List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
-    val visibleTabs = state.settings.libraryTabs.visibleTabs()
     val selectedTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab)
-    val selectedIndex = visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
     var detailTitle by remember { mutableStateOf<String?>(null) }
     var detailTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var detailGroupedByAlbum by remember { mutableStateOf(false) }
     var folderPath by remember { mutableStateOf("") }
-    var overflow by remember { mutableStateOf(false) }
-    var showFolderFilters by remember { mutableStateOf(false) }
     var listQuery by remember { mutableStateOf("") }
     var appliedQuery by remember { mutableStateOf("") }
     val treeMode = state.settings.folderBrowseMode == FolderBrowseMode.TREE
@@ -159,7 +156,7 @@ fun LibraryScreen(
             (selectedTab == LibraryTab.FOLDERS && treeMode && folderPath.isNotBlank()),
     ) {
         when {
-            showFolderFilters -> showFolderFilters = false
+            showFolderFilters -> onShowFolderFilters(false)
             detailTitle != null -> {
                 detailTitle = null
                 detailGroupedByAlbum = false
@@ -220,7 +217,7 @@ fun LibraryScreen(
 
     Column(Modifier.fillMaxSize()) {
         if (showFolderFilters) {
-            FolderFilterScreen(state, viewModel) { showFolderFilters = false }
+            FolderFilterScreen(state, viewModel) { onShowFolderFilters(false) }
             return
         }
         if (detailTitle != null) {
@@ -244,25 +241,6 @@ fun LibraryScreen(
             }
             return
         }
-        val tabsAtBottom = state.settings.libraryTabPosition == LibraryTabPosition.BOTTOM
-        if (!tabsAtBottom) {
-            LibraryTabBar(
-                visibleTabs = visibleTabs,
-                selectedTab = selectedTab,
-                selectedIndex = selectedIndex,
-                overflow = overflow,
-                onOverflowChange = { overflow = it },
-                onSelect = viewModel::selectLibraryTab,
-                onExportQueue = onExportQueue,
-                onOpenFolderFilters = { showFolderFilters = true },
-            )
-            InListSearchField(
-                query = listQuery,
-                onQueryChange = { listQuery = it },
-                onClear = { clearListQuery() },
-                onSearch = { hideKeyboard() },
-            )
-        }
         Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(hideKeyboardOnScroll)) {
             when (selectedTab) {
                 LibraryTab.SONGS -> FilteredList(appliedQuery, visibleTracks.isEmpty() && state.tracks.isNotEmpty()) {
@@ -275,7 +253,7 @@ fun LibraryScreen(
                     query = appliedQuery,
                     onPath = { folderPath = it },
                     onEditTags = onEditTags,
-                    onOpenFilters = { showFolderFilters = true },
+                    onOpenFilters = { onShowFolderFilters(true) },
                     onOpenTracks = { title, tracks ->
                         detailTitle = title
                         detailTracks = tracks
@@ -329,24 +307,12 @@ fun LibraryScreen(
                 }
             }
         }
-        if (tabsAtBottom) {
-            InListSearchField(
-                query = listQuery,
-                onQueryChange = { listQuery = it },
-                onClear = { clearListQuery() },
-                onSearch = { hideKeyboard() },
-            )
-            LibraryTabBar(
-                visibleTabs = visibleTabs,
-                selectedTab = selectedTab,
-                selectedIndex = selectedIndex,
-                overflow = overflow,
-                onOverflowChange = { overflow = it },
-                onSelect = viewModel::selectLibraryTab,
-                onExportQueue = onExportQueue,
-                onOpenFolderFilters = { showFolderFilters = true },
-            )
-        }
+        InListSearchField(
+            query = listQuery,
+            onQueryChange = { listQuery = it },
+            onClear = { clearListQuery() },
+            onSearch = { hideKeyboard() },
+        )
     }
 }
 
@@ -418,62 +384,6 @@ private fun FilteredList(
         EmptyLibraryMessage("No matches")
     } else {
         content()
-    }
-}
-
-@Composable
-private fun LibraryTabBar(
-    visibleTabs: List<LibraryTab>,
-    selectedTab: LibraryTab,
-    selectedIndex: Int,
-    overflow: Boolean,
-    onOverflowChange: (Boolean) -> Unit,
-    onSelect: (LibraryTab) -> Unit,
-    onExportQueue: () -> Unit,
-    onOpenFolderFilters: () -> Unit,
-) {
-    val layout = LocalCadenceLayout.current
-    Row(
-        Modifier.fillMaxWidth().height(layout.libraryTabRowHeight.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ScrollableTabRow(
-            selectedTabIndex = selectedIndex,
-            edgePadding = layout.tabEdgePadding.dp,
-            modifier = Modifier.weight(1f).height(layout.libraryTabRowHeight.dp),
-        ) {
-            visibleTabs.forEach { libraryTab ->
-                Tab(
-                    selected = selectedTab == libraryTab,
-                    onClick = { onSelect(libraryTab) },
-                    modifier = Modifier.height(layout.libraryTabRowHeight.dp),
-                    text = {
-                        Text(
-                            libraryTab.label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = if (layout.isCompact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                        )
-                    },
-                )
-            }
-        }
-        IconButton(
-            onClick = { onOverflowChange(true) },
-            modifier = Modifier.size(layout.libraryTabRowHeight.dp),
-        ) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = "Library actions")
-        }
-        DropdownMenu(expanded = overflow, onDismissRequest = { onOverflowChange(false) }) {
-            DropdownMenuItem(text = { Text("Folder filters") }, onClick = {
-                onOverflowChange(false)
-                onOpenFolderFilters()
-            })
-            DropdownMenuItem(text = { Text("Export queue") }, onClick = {
-                onOverflowChange(false)
-                onExportQueue()
-            })
-        }
     }
 }
 
@@ -719,7 +629,7 @@ private fun ArtistGrid(
                     onScrubbing = { active, letter ->
                         scrubLetter = if (active) letter else null
                     },
-                    modifier = Modifier.padding(bottom = layout.floatingNavColumnHeight.dp),
+                    modifier = Modifier,
                 )
             }
         }
@@ -1168,7 +1078,7 @@ private fun FolderIndexedList(
                     onScrubbing = { active, letter ->
                         scrubLetter = if (active) letter else null
                     },
-                    modifier = Modifier.padding(bottom = layout.floatingNavColumnHeight.dp),
+                    modifier = Modifier,
                 )
             }
         }

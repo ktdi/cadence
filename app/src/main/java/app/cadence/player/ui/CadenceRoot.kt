@@ -5,14 +5,19 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,7 +61,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.cadence.player.domain.LibraryTabPosition
+import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.TrackRow
@@ -97,6 +102,8 @@ private fun CadenceRootContent(
     var overlay by remember { mutableStateOf(Overlay.NONE) }
     var tagTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var overflow by remember { mutableStateOf(false) }
+    var libraryOverflow by remember { mutableStateOf(false) }
+    var showFolderFilters by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val layout = LocalCadenceLayout.current
     val exportM3u = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
@@ -112,16 +119,6 @@ private fun CadenceRootContent(
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = {
-                if (state.nowPlaying.hasMedia) {
-                    MiniPlayer(
-                        state,
-                        viewModel,
-                        onExpand = { overlay = Overlay.NOW_PLAYING },
-                        modifier = Modifier.navigationBarsPadding(),
-                    )
-                }
-            },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 if (!hasPermission) {
@@ -133,75 +130,87 @@ private fun CadenceRootContent(
                         Button(onClick = onRequestPermission, modifier = Modifier.padding(top = 16.dp)) { Text("Grant access") }
                     }
                 } else {
-                    Column(Modifier.fillMaxSize()) {
-                        if (state.selectionMode) {
-                            SelectionActionsBar(
-                                compact = layout.compactSelectionActions,
-                                overflow = overflow,
-                                onOverflowChange = { overflow = it },
-                                onPlayNext = { viewModel.playNext(viewModel.selectedTracks()) },
-                                onAddToQueue = { viewModel.addToQueue(viewModel.selectedTracks()) },
-                                onEditTags = {
-                                    tagTracks = viewModel.selectedTracks()
-                                    overlay = Overlay.TAGS
-                                },
-                                onDone = viewModel::clearSelection,
-                            )
-                        }
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            when (tab) {
-                                0 -> LibraryScreen(
-                                    state = state,
-                                    viewModel = viewModel,
-                                    onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
-                                ) { tracks ->
-                                    tagTracks = tracks
-                                    overlay = Overlay.TAGS
-                                }
-                                1 -> SearchPane(
-                                    state = state,
-                                    viewModel = viewModel,
-                                    onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
-                                ) { tracks ->
-                                    tagTracks = tracks
-                                    overlay = Overlay.TAGS
-                                }
-                                3 -> SettingsScreen(
-                                    state = state,
-                                    viewModel = viewModel,
-                                    onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .navigationBarsPadding(),
+                    ) {
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                            if (state.selectionMode) {
+                                SelectionActionsBar(
+                                    compact = layout.compactSelectionActions,
+                                    overflow = overflow,
+                                    onOverflowChange = { overflow = it },
+                                    onPlayNext = { viewModel.playNext(viewModel.selectedTracks()) },
+                                    onAddToQueue = { viewModel.addToQueue(viewModel.selectedTracks()) },
+                                    onEditTags = {
+                                        tagTracks = viewModel.selectedTracks()
+                                        overlay = Overlay.TAGS
+                                    },
+                                    onDone = viewModel::clearSelection,
                                 )
-                                else -> LibraryScreen(
-                                    state = state,
-                                    viewModel = viewModel,
-                                    onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
-                                ) { tracks ->
-                                    tagTracks = tracks
-                                    overlay = Overlay.TAGS
+                            }
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                when (tab) {
+                                    0 -> LibraryScreen(
+                                        state = state,
+                                        viewModel = viewModel,
+                                        onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                        showFolderFilters = showFolderFilters,
+                                        onShowFolderFilters = { showFolderFilters = it },
+                                    ) { tracks ->
+                                        tagTracks = tracks
+                                        overlay = Overlay.TAGS
+                                    }
+                                    1 -> SearchPane(
+                                        state = state,
+                                        viewModel = viewModel,
+                                        onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                    ) { tracks ->
+                                        tagTracks = tracks
+                                        overlay = Overlay.TAGS
+                                    }
+                                    3 -> SettingsScreen(
+                                        state = state,
+                                        viewModel = viewModel,
+                                        onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                    )
+                                    else -> LibraryScreen(
+                                        state = state,
+                                        viewModel = viewModel,
+                                        onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                        showFolderFilters = showFolderFilters,
+                                        onShowFolderFilters = { showFolderFilters = it },
+                                    ) { tracks ->
+                                        tagTracks = tracks
+                                        overlay = Overlay.TAGS
+                                    }
                                 }
                             }
+                            if (state.nowPlaying.hasMedia) {
+                                MiniPlayer(state, viewModel, onExpand = { overlay = Overlay.NOW_PLAYING })
+                            }
+                        }
+                        if (overlay == Overlay.NONE) {
+                            if (tab == 0) {
+                                LibraryTabIconColumn(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    overflow = libraryOverflow,
+                                    onOverflowChange = { libraryOverflow = it },
+                                    onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
+                                    onOpenFolderFilters = { showFolderFilters = true },
+                                )
+                            }
+                            FloatingNavigationRail(
+                                selected = tab,
+                                onLibrary = { tab = 0 },
+                                onSearch = { tab = 1 },
+                                onQueues = { tab = 2; overlay = Overlay.QUEUES },
+                                onSettings = { tab = 3 },
+                            )
                         }
                     }
-                }
-                if (hasPermission && overlay == Overlay.NONE) {
-                    val libraryBottomChrome = if (
-                        tab == 0 && state.settings.libraryTabPosition == LibraryTabPosition.BOTTOM
-                    ) {
-                        layout.libraryTabRowHeight + layout.inListSearchHeight
-                    } else {
-                        0f
-                    }
-                    FloatingNavigationRail(
-                        selected = tab,
-                        onLibrary = { tab = 0 },
-                        onSearch = { tab = 1 },
-                        onQueues = { tab = 2; overlay = Overlay.QUEUES },
-                        onSettings = { tab = 3 },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .then(if (state.nowPlaying.hasMedia) Modifier else Modifier.navigationBarsPadding())
-                            .padding(end = 4.dp, bottom = 6.dp + libraryBottomChrome.dp),
-                    )
                 }
             }
         }
@@ -298,8 +307,10 @@ private fun FloatingNavigationRail(
 ) {
     val layout = LocalCadenceLayout.current
     Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(layout.floatingNavSpacing.dp),
+        modifier = modifier
+            .width(layout.floatingNavButtonSize.dp)
+            .fillMaxHeight(),
+        verticalArrangement = Arrangement.spacedBy(layout.floatingNavSpacing.dp, Alignment.Bottom),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         FloatingNavIcon(selected == 0, "Library", CadenceIcons.LibraryMusic, onLibrary)
@@ -309,12 +320,92 @@ private fun FloatingNavigationRail(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LibraryTabIconColumn(
+    state: LibraryUiState,
+    viewModel: MainViewModel,
+    overflow: Boolean,
+    onOverflowChange: (Boolean) -> Unit,
+    onExportQueue: () -> Unit,
+    onOpenFolderFilters: () -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    val visibleTabs = state.settings.libraryTabs.visibleTabs()
+    val selectedTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab)
+    val spacing = layout.libraryTabColumnSpacing(layout.heightDp, visibleTabs.size)
+    var pressedTab by remember { mutableStateOf<LibraryTab?>(null) }
+    Box(
+        Modifier
+            .width(layout.floatingNavButtonSize.dp)
+            .fillMaxHeight(),
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(spacing.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box {
+                FloatingNavIcon(
+                    selected = false,
+                    label = "Library actions",
+                    icon = Icons.Rounded.MoreVert,
+                    onClick = { onOverflowChange(true) },
+                )
+                DropdownMenu(expanded = overflow, onDismissRequest = { onOverflowChange(false) }) {
+                    DropdownMenuItem(text = { Text("Folder filters") }, onClick = {
+                        onOverflowChange(false)
+                        onOpenFolderFilters()
+                    })
+                    DropdownMenuItem(text = { Text("Export queue") }, onClick = {
+                        onOverflowChange(false)
+                        onExportQueue()
+                    })
+                }
+            }
+            visibleTabs.forEach { libraryTab ->
+                Box {
+                    FloatingNavIcon(
+                        selected = selectedTab == libraryTab,
+                        label = libraryTab.label,
+                        icon = libraryTabIcon(libraryTab),
+                        onClick = { viewModel.selectLibraryTab(libraryTab) },
+                        onLongClick = { pressedTab = libraryTab },
+                    )
+                    DropdownMenu(
+                        expanded = pressedTab == libraryTab,
+                        onDismissRequest = { pressedTab = null },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(libraryTab.label) },
+                            onClick = { pressedTab = null },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun libraryTabIcon(tab: LibraryTab) = when (tab) {
+    LibraryTab.SONGS -> CadenceIcons.MusicNote
+    LibraryTab.FOLDERS -> CadenceIcons.Folder
+    LibraryTab.ALBUMS -> CadenceIcons.Album
+    LibraryTab.ARTISTS, LibraryTab.ALBUM_ARTISTS -> CadenceIcons.Person
+    LibraryTab.GENRES -> CadenceIcons.Label
+    LibraryTab.PLAYLISTS -> CadenceIcons.QueueMusic
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FloatingNavIcon(
     selected: Boolean,
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val layout = LocalCadenceLayout.current
     val tint = if (selected) {
@@ -327,10 +418,15 @@ private fun FloatingNavIcon(
     } else {
         Color.White.copy(alpha = 0.7f)
     }
+    val interaction = if (onLongClick != null) {
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
     Box(
         Modifier
             .size(layout.floatingNavButtonSize.dp)
-            .clickable(onClick = onClick),
+            .then(interaction),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
