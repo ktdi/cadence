@@ -35,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -57,7 +58,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
@@ -128,9 +132,11 @@ fun LibraryScreen(
 ) {
     val layout = LocalCadenceLayout.current
     val selectedTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab)
-    var detailTitle by remember { mutableStateOf<String?>(null) }
+    var detailTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var detailTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var detailGroupedByAlbum by remember { mutableStateOf(false) }
+    var detailGroupedByAlbum by rememberSaveable { mutableStateOf(false) }
+    var detailFromAlbumArtist by rememberSaveable { mutableStateOf(false) }
+    var expandedAlbums by rememberSaveable { mutableStateOf(listOf<String>()) }
     var folderPath by remember { mutableStateOf("") }
     var listQuery by remember { mutableStateOf("") }
     var appliedQuery by remember { mutableStateOf("") }
@@ -201,6 +207,8 @@ fun LibraryScreen(
             detailTitle != null -> {
                 detailTitle = null
                 detailGroupedByAlbum = false
+                detailFromAlbumArtist = false
+                expandedAlbums = emptyList()
             }
             searchExpanded || listQuery.isNotBlank() -> clearListQuery()
             else -> folderPath = StorageLabels.browseParent(folderPath)
@@ -286,6 +294,8 @@ fun LibraryScreen(
                 onBack = {
                     detailTitle = null
                     detailGroupedByAlbum = false
+                    detailFromAlbumArtist = false
+                    expandedAlbums = emptyList()
                 },
                 onPlay = { viewModel.playTracks(detailTracks) },
                 onShuffle = { viewModel.shuffleTracks(detailTracks) },
@@ -293,7 +303,19 @@ fun LibraryScreen(
             if (detailTracks.isEmpty()) {
                 EmptyLibraryMessage("No songs in this folder")
             } else if (detailGroupedByAlbum) {
-                ArtistAlbumDetail(detailTracks, state, viewModel, onEditTags)
+                val artistTracks = remember(detailTitle, detailFromAlbumArtist, state.tracks) {
+                    val name = detailTitle.orEmpty()
+                    val raw = if (detailFromAlbumArtist) viewModel.tracksByAlbumArtist(name) else viewModel.tracksByArtist(name)
+                    ArtistAlbumGrouping.playbackOrder(raw)
+                }
+                ArtistAlbumDetail(
+                    tracks = artistTracks.ifEmpty { detailTracks },
+                    state = state,
+                    viewModel = viewModel,
+                    expandedAlbums = expandedAlbums,
+                    onExpandedAlbums = { expandedAlbums = it },
+                    onEditTags = onEditTags,
+                )
             } else {
                 TrackList(detailTracks, state, viewModel, onEditTags)
             }
@@ -358,6 +380,8 @@ fun LibraryScreen(
                         detailTitle = artist.name
                         detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByArtist(artist.name))
                         detailGroupedByAlbum = true
+                        detailFromAlbumArtist = false
+                        expandedAlbums = emptyList()
                     }
                 }
                 LibraryTab.ALBUM_ARTISTS -> FilteredList(appliedQuery, visibleAlbumArtists.isEmpty() && state.albumArtists.isNotEmpty()) {
@@ -368,6 +392,8 @@ fun LibraryScreen(
                         detailTitle = artist.name
                         detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByAlbumArtist(artist.name))
                         detailGroupedByAlbum = true
+                        detailFromAlbumArtist = true
+                        expandedAlbums = emptyList()
                     }
                 }
                 LibraryTab.GENRES -> FilteredList(appliedQuery, visibleGenres.isEmpty() && state.genres.isNotEmpty()) {
@@ -515,17 +541,28 @@ private fun ArtistAlbumDetail(
     tracks: List<Track>,
     state: LibraryUiState,
     viewModel: MainViewModel,
+    expandedAlbums: List<String>,
+    onExpandedAlbums: (List<String>) -> Unit,
     onEditTags: (List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
     val sections = remember(tracks) { ArtistAlbumGrouping.sections(tracks) }
     val indexById = remember(tracks) { tracks.mapIndexed { index, track -> track.id to index }.toMap() }
+    val expanded = remember(expandedAlbums) { expandedAlbums.toSet() }
     LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
         sections.forEach { section ->
-            item(key = "album-${section.albumId}-${section.name}") {
+            val albumKey = "${section.albumId}-${section.name}"
+            val open = albumKey in expanded
+            item(key = "album-$albumKey") {
+                val chevronRotation by animateFloatAsState(if (open) 180f else 0f, label = "album-chevron")
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .clickable {
+                            onExpandedAlbums(
+                                if (open) expandedAlbums - albumKey else expandedAlbums + albumKey,
+                            )
+                        }
                         .padding(
                             horizontal = layout.listHorizontalPadding.dp,
                             vertical = layout.listVerticalPadding.dp,
@@ -553,30 +590,40 @@ private fun ArtistAlbumDetail(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (open) "Collapse album" else "Expand album",
+                        modifier = Modifier.rotate(chevronRotation),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     TextButton(onClick = { viewModel.playTracks(section.tracks) }) { Text("Play") }
                 }
             }
-            items(section.tracks, key = { it.id }, contentType = { "track" }) { track ->
-                TrackRow(
-                    track = track,
-                    selected = track.id in state.selectedIds,
-                    selectionMode = state.selectionMode,
-                    favorite = track.id in state.favorites,
-                    queues = state.queues,
-                    onClick = {
-                        if (state.selectionMode) {
-                            viewModel.toggleSelected(track.id)
-                        } else {
-                            viewModel.playTracks(tracks, indexById[track.id] ?: 0)
-                        }
-                    },
-                    onLongClick = { viewModel.enterSelection(track.id) },
-                    onPlayNext = { viewModel.playNext(listOf(track)) },
-                    onAddToQueue = { viewModel.addToQueue(listOf(track)) },
-                    onSendToQueue = { viewModel.sendToQueue(it, listOf(track)) },
-                    onFavorite = { viewModel.toggleFavorite(track.id) },
-                    onEditTags = { onEditTags(listOf(track)) },
-                )
+            if (open) {
+                items(section.tracks, key = { "track-${section.albumId}-${it.id}" }, contentType = { "track" }) { track ->
+                    Box(Modifier.animateItem()) {
+                        TrackRow(
+                            track = track,
+                            selected = track.id in state.selectedIds,
+                            selectionMode = state.selectionMode,
+                            favorite = track.id in state.favorites,
+                            queues = state.queues,
+                            onClick = {
+                                if (state.selectionMode) {
+                                    viewModel.toggleSelected(track.id)
+                                } else {
+                                    viewModel.playTracks(tracks, indexById[track.id] ?: 0)
+                                }
+                            },
+                            onLongClick = { viewModel.enterSelection(track.id) },
+                            onPlayNext = { viewModel.playNext(listOf(track)) },
+                            onAddToQueue = { viewModel.addToQueue(listOf(track)) },
+                            onSendToQueue = { viewModel.sendToQueue(it, listOf(track)) },
+                            onFavorite = { viewModel.toggleFavorite(track.id) },
+                            onEditTags = { onEditTags(listOf(track)) },
+                        )
+                    }
+                }
             }
         }
     }
