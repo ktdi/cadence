@@ -56,7 +56,7 @@ class LibraryIndexTest {
         assertThat(index.tracksDirectlyInFolder(folder).map { it.id }).containsExactly(1L, 2L)
         assertThat(index.tracksInFolder("/storage/emulated/0/Music").map { it.id }).containsExactly(1L, 2L, 3L)
         assertThat(index.tracksInFolder("storage/emulated/0/Music/Ann")).isEmpty()
-        assertThat(index.folderTree.children.single().path).isEqualTo("/storage")
+        assertThat(index.folderTree.children.single().path).isEqualTo("/storage/emulated/0")
         assertThat(index.tracksDirectlyInFolder("/storage/emulated/0/Music/Bob/Live").map { it.id }).containsExactly(3L)
     }
 

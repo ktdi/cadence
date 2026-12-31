@@ -65,13 +65,9 @@ object LibraryOrganizer {
         val root = MutableNode(path = "", name = "Music")
         tracks.forEach { track ->
             val folder = FolderPaths.normalize(track.folderPath)
-            val absolute = folder.startsWith("/")
-            val parts = folder.split('/').filter { it.isNotBlank() }
             var node = root
-            var built = ""
-            parts.forEach { part ->
-                built = FolderPaths.treePath(built, part, absolute)
-                node = node.children.getOrPut(part) { MutableNode(built, part) }
+            StorageLabels.treeSegments(folder).forEach { (segmentPath, segmentName) ->
+                node = node.children.getOrPut(segmentPath) { MutableNode(segmentPath, segmentName) }
             }
             node.trackCount += 1
         }

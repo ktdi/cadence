@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.HeadsetAction
 import app.cadence.player.domain.LibraryTab
+import app.cadence.player.domain.StorageLabels
 import app.cadence.player.domain.ThemeMode
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
@@ -105,8 +106,12 @@ fun SettingsScreen(
         Text("Folder filters", style = MaterialTheme.typography.titleMedium)
         Text("Tap a folder to exclude it from the library. Tap again to include it.", style = MaterialTheme.typography.bodySmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val volumes = state.storageVolumes.ifEmpty {
+                StorageLabels.inferFromPaths(state.folders.map { it.path })
+            }
             state.folders.take(40).forEach { folder ->
                 val excluded = folder.path in state.settings.excludedFolders
+                val displayName = StorageLabels.displayPath(folder.path, volumes)
                 FilterChip(
                     selected = excluded,
                     onClick = {
@@ -119,7 +124,7 @@ fun SettingsScreen(
                     },
                     label = {
                         Text(
-                            if (excluded) "Excluded · ${folder.name}" else folder.name,
+                            if (excluded) "Excluded · $displayName" else displayName,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

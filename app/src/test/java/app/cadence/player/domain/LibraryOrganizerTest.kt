@@ -41,13 +41,22 @@ class LibraryOrganizerTest {
         assertThat(folders.map { it.trackCount }).containsExactly(2, 1)
 
         val tree = LibraryOrganizer.folderTree(absolute)
-        val storage = tree.children.single { it.name == "storage" }
-        assertThat(storage.path).isEqualTo("/storage")
+        assertThat(tree.children.map { it.path }).containsExactly(
+            "/storage/emulated/0",
+            "/storage/ABCD-1234",
+        )
+        assertThat(tree.children.map { it.name }).containsExactly("0", "ABCD-1234")
+        val phone = find(tree, "/storage/emulated/0")
+        val sdCardRoot = find(tree, "/storage/ABCD-1234")
+        assertThat(phone?.children?.map { it.name }).containsExactly("Music")
+        assertThat(sdCardRoot?.children?.map { it.name }).containsExactly("Music")
         val internal = find(tree, "/storage/emulated/0/Music/Ann")
         val sdCard = find(tree, "/storage/ABCD-1234/Music/Bob/Live")
         assertThat(internal?.trackCount).isEqualTo(2)
         assertThat(sdCard?.trackCount).isEqualTo(1)
         assertThat(tree.trackCount).isEqualTo(3)
+        assertThat(find(tree, "/storage")).isNull()
+        assertThat(find(tree, "/storage/emulated")).isNull()
     }
 
     private fun find(node: FolderNode, path: String): FolderNode? {

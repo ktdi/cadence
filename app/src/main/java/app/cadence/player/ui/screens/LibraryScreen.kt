@@ -47,6 +47,7 @@ import app.cadence.player.domain.FolderNode
 import app.cadence.player.domain.FolderPaths
 import app.cadence.player.domain.GenreGroup
 import app.cadence.player.domain.LibraryTab
+import app.cadence.player.domain.StorageLabels
 import app.cadence.player.domain.SmartPlaylistKind
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.LibraryUiState
@@ -73,7 +74,7 @@ fun LibraryScreen(
         if (detailTitle != null) {
             detailTitle = null
         } else {
-            folderPath = FolderPaths.parent(folderPath)
+            folderPath = StorageLabels.browseParent(folderPath)
         }
     }
 
@@ -301,6 +302,9 @@ private fun FolderPane(
     onOpenTracks: (String, List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
+    val volumes = state.storageVolumes.ifEmpty {
+        StorageLabels.inferFromPaths(state.folders.map { it.path } + state.tracks.map { it.folderPath })
+    }
     if (state.settings.folderBrowseMode == FolderBrowseMode.FLAT) {
         if (state.folders.isEmpty()) {
             EmptyLibraryMessage(folderEmptyMessage(state))
@@ -309,11 +313,12 @@ private fun FolderPane(
         LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
             items(state.folders, key = { it.path.ifBlank { it.name } }) { folder ->
                 val tracks = viewModel.tracksForFolderPlayback(folder.path, includeSubfolders = false)
+                val displayName = StorageLabels.displayName(folder.path, folder.name, volumes)
                 FolderRow(
-                    name = folder.name,
-                    subtitle = "${folder.trackCount} tracks · ${folder.path.ifBlank { "Music" }}",
+                    name = displayName,
+                    subtitle = "${folder.trackCount} tracks · ${StorageLabels.displayPath(folder.path, volumes)}",
                     playEnabled = tracks.isNotEmpty(),
-                    onOpen = { onOpenTracks(folder.name, tracks) },
+                    onOpen = { onOpenTracks(displayName, tracks) },
                     onPlay = { viewModel.playTracks(tracks) },
                 )
             }
@@ -324,6 +329,7 @@ private fun FolderPane(
     val node = findNode(tree, path) ?: tree
     val nestedTracks = viewModel.tracksInFolder(path)
     val directTracks = viewModel.tracksDirectlyInFolder(path)
+    val crumbs = StorageLabels.breadcrumbs(path, volumes)
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
@@ -334,20 +340,31 @@ private fun FolderPane(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (path.isNotBlank()) {
-                TextButton(onClick = { onPath(FolderPaths.parent(path)) }) { Text("Up") }
+                TextButton(onClick = { onPath(StorageLabels.browseParent(path)) }) { Text("Up") }
             }
-            Text("Music", modifier = Modifier.clickable { onPath("") }.padding(8.dp), color = MaterialTheme.colorScheme.primary)
-            FolderPaths.breadcrumbPaths(path).forEach { crumb ->
+            if (crumbs.isEmpty()) {
                 Text(
-                    "/ ${FolderPaths.name(crumb)}",
-                    modifier = Modifier.clickable { onPath(crumb) }.padding(8.dp),
+                    "Folders",
+                    modifier = Modifier.clickable { onPath("") }.padding(8.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            crumbs.forEachIndexed { index, crumb ->
+                Text(
+                    if (index == 0) crumb.label else "/ ${crumb.label}",
+                    modifier = Modifier.clickable { onPath(crumb.path) }.padding(8.dp),
                     maxLines = 1,
+                    color = if (index == crumbs.lastIndex) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                 )
             }
         }
         if (nestedTracks.isNotEmpty()) {
             FolderPlaybackBar(
-                title = if (path.isBlank()) "All folders" else node.name,
+                title = if (path.isBlank()) {
+                    "All folders"
+                } else {
+                    StorageLabels.displayName(node.path.ifBlank { path }, node.name, volumes)
+                },
                 tracks = nestedTracks,
                 showBack = false,
                 onBack = {},
@@ -360,10 +377,13 @@ private fun FolderPane(
             return
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-            items(node.children, key = { it.path }) { child ->
+            items(
+                node.children.sortedBy { StorageLabels.displayName(it.path, it.name, volumes).lowercase() },
+                key = { it.path },
+            ) { child ->
                 val tracks = viewModel.tracksForFolderPlayback(child.path, includeSubfolders = true)
                 FolderRow(
-                    name = child.name,
+                    name = StorageLabels.displayName(child.path, child.name, volumes),
                     subtitle = "${child.trackCount} tracks",
                     playEnabled = tracks.isNotEmpty(),
                     onOpen = { onPath(child.path) },

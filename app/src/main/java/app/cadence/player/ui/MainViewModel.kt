@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.cadence.player.CadenceApp
+import app.cadence.player.data.media.StorageVolumeCatalog
 import app.cadence.player.data.prefs.CadenceSettings
 import app.cadence.player.data.tags.TagWriteResult
 import app.cadence.player.domain.AbRepeatState
@@ -20,6 +21,8 @@ import app.cadence.player.domain.QueueSnapshot
 import app.cadence.player.domain.RepeatMode
 import app.cadence.player.domain.SearchResults
 import app.cadence.player.domain.SmartPlaylistKind
+import app.cadence.player.domain.StorageLabels
+import app.cadence.player.domain.StorageVolumeLabel
 import app.cadence.player.domain.TagFields
 import app.cadence.player.domain.ThemeMode
 import app.cadence.player.domain.Track
@@ -67,6 +70,7 @@ data class LibraryUiState(
     val folderTree: app.cadence.player.domain.FolderNode = LibraryIndex.EMPTY.folderTree,
     val playlists: List<app.cadence.player.domain.Playlist> = emptyList(),
     val selectedLibraryTab: LibraryTab = LibraryTab.SONGS,
+    val storageVolumes: List<StorageVolumeLabel> = emptyList(),
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -85,6 +89,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsState = MutableStateFlow(CadenceSettings())
     private val libraryIndex = MutableStateFlow(LibraryIndex.EMPTY)
     private val selectedLibraryTab = MutableStateFlow(LibraryTab.SONGS)
+    private val storageVolumes = MutableStateFlow(StorageVolumeCatalog.load(application))
 
     val positionMs: StateFlow<Long> = container.playback.positionMs
 
@@ -124,9 +129,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 playlists = extra.playlists,
             )
         },
-        selectedLibraryTab,
-    ) { state, tab ->
-        state.copy(selectedLibraryTab = state.settings.libraryTabs.resolveActive(tab))
+        combine(selectedLibraryTab, storageVolumes) { tab, volumes -> tab to volumes },
+    ) { state, tabAndVolumes ->
+        state.copy(
+            selectedLibraryTab = state.settings.libraryTabs.resolveActive(tabAndVolumes.first),
+            storageVolumes = tabAndVolumes.second,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init {
@@ -138,6 +146,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             container.library.tracks.collectLatest { tracks ->
+                storageVolumes.value = StorageLabels.merge(
+                    StorageVolumeCatalog.load(getApplication()),
+                    tracks.map { it.folderPath },
+                )
                 val previousTabs = libraryIndex.value.indexedTabs
                 val active = settingsState.value.libraryTabs.resolveActive(selectedLibraryTab.value)
                 val seeded = withContext(Dispatchers.Default) {
