@@ -8,18 +8,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
@@ -37,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -44,12 +51,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.cadence.player.domain.AlbumGroup
 import app.cadence.player.domain.ArtistAlbumGrouping
 import app.cadence.player.domain.ArtistGroup
+import app.cadence.player.domain.ArtistIndex
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.FolderNode
 import app.cadence.player.domain.FolderPaths
@@ -66,6 +79,7 @@ import app.cadence.player.ui.components.AlbumArt
 import app.cadence.player.ui.components.TrackRow
 import app.cadence.player.ui.icons.CadenceIcons
 import app.cadence.player.ui.layout.LocalCadenceLayout
+import kotlinx.coroutines.launch
 
 @Composable
 fun LibraryScreen(
@@ -429,45 +443,165 @@ private fun ArtistGrid(
     onClick: (ArtistGroup) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
-    if (listLayout) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-            itemsIndexed(artists, key = { _, artist -> artist.name }, contentType = { _, _ -> "artist" }) { _, artist ->
-                LibraryListRow(
-                    title = artist.name,
-                    subtitle = "${artist.albumCount} albums · ${artist.trackCount} tracks",
-                    albumId = artist.artworkAlbumId,
-                    fallbackInitial = artist.name,
-                    onClick = { onClick(artist) },
+    val names = remember(artists) { artists.map { it.name } }
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    var scrubLetter by remember { mutableStateOf<Char?>(null) }
+
+    fun jumpTo(letter: Char) {
+        val index = ArtistIndex.indexForLetter(names, letter) ?: return
+        scope.launch {
+            if (listLayout) {
+                listState.scrollToItem(index)
+            } else {
+                gridState.scrollToItem(index)
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                if (listLayout) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(bottom = 120.dp),
+                    ) {
+                        itemsIndexed(artists, key = { _, artist -> artist.name }, contentType = { _, _ -> "artist" }) { _, artist ->
+                            LibraryListRow(
+                                title = artist.name,
+                                subtitle = "${artist.albumCount} albums · ${artist.trackCount} tracks",
+                                albumId = artist.artworkAlbumId,
+                                fallbackInitial = artist.name,
+                                onClick = { onClick(artist) },
+                            )
+                        }
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(layout.artistGridColumns),
+                        state = gridState,
+                        contentPadding = PaddingValues(
+                            start = layout.listHorizontalPadding.dp,
+                            end = layout.listHorizontalPadding.dp,
+                            top = 8.dp,
+                            bottom = 120.dp,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        itemsIndexed(artists, key = { _, artist -> artist.name }, contentType = { _, _ -> "artist" }) { _, artist ->
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onClick(artist) }
+                                    .padding(vertical = layout.listVerticalPadding.dp),
+                            ) {
+                                Text(artist.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${artist.trackCount} tracks",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (artists.isNotEmpty()) {
+                ArtistIndexBar(
+                    names = names,
+                    onLetter = ::jumpTo,
+                    onScrubbing = { active, letter ->
+                        scrubLetter = if (active) letter else null
+                    },
                 )
             }
         }
-        return
-    }
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(layout.artistGridColumns),
-        contentPadding = PaddingValues(
-            start = layout.listHorizontalPadding.dp,
-            end = layout.listHorizontalPadding.dp,
-            top = 8.dp,
-            bottom = 120.dp,
-        ),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        itemsIndexed(artists, key = { _, artist -> artist.name }, contentType = { _, _ -> "artist" }) { _, artist ->
-            Column(
+        scrubLetter?.let { letter ->
+            Box(
                 Modifier
-                    .fillMaxWidth()
-                    .clickable { onClick(artist) }
-                    .padding(vertical = layout.listVerticalPadding.dp),
+                    .align(Alignment.Center)
+                    .size(if (layout.isCompact) 56.dp else 72.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(artist.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${artist.trackCount} tracks",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    letter.toString(),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (layout.isCompact) 28.sp else 36.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistIndexBar(
+    names: List<String>,
+    onLetter: (Char) -> Unit,
+    onScrubbing: (Boolean, Char?) -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    val density = LocalDensity.current
+    var heightPx by remember { mutableStateOf(0) }
+    val heightDp = with(density) { heightPx.toDp().value }
+    val displayed = remember(heightDp) { ArtistIndex.displayedLetters(heightDp) }
+    val firstByLetter = remember(names) { ArtistIndex.firstIndexByLetter(names) }
+    val barWidth = if (layout.isCompact) 20.dp else 24.dp
+    val letterSp = if (layout.isCompact) 9.sp else 11.sp
+
+    Column(
+        Modifier
+            .width(barWidth)
+            .fillMaxHeight()
+            .onSizeChanged { heightPx = it.height }
+            .pointerInput(names, displayed) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    fun jumpAt(y: Float) {
+                        val fraction = if (size.height <= 0) 0f else y / size.height.toFloat()
+                        val letter = ArtistIndex.letterAtOffset(displayed, fraction)
+                        onScrubbing(true, letter)
+                        onLetter(letter)
+                    }
+                    jumpAt(down.position.y)
+                    do {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull() ?: break
+                        jumpAt(change.position.y)
+                        change.consume()
+                    } while (event.changes.any { it.pressed })
+                    onScrubbing(false, null)
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        displayed.forEach { letter ->
+            val present = letter != null && firstByLetter.containsKey(letter)
+            Box(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = letter?.toString() ?: "·",
+                    fontSize = letterSp,
+                    fontWeight = if (present) FontWeight.SemiBold else FontWeight.Normal,
+                    color = MaterialTheme.colorScheme.onSurface.copy(
+                        alpha = when {
+                            letter == null -> 0.35f
+                            present -> 0.9f
+                            else -> 0.28f
+                        },
+                    ),
+                    textAlign = TextAlign.Center,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

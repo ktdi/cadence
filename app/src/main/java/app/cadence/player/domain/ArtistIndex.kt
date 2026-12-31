@@ -1,0 +1,69 @@
+package app.cadence.player.domain
+
+/**
+ * A-Z section index for the Artists and Album artists lists.
+ * Cadence sorts those lists by the full displayed name, so a leading "The "
+ * is kept when choosing the section letter.
+ */
+object ArtistIndex {
+    val LETTERS: List<Char> = ('A'..'Z') + '#'
+
+    fun sectionLetter(name: String): Char {
+        val first = name.trim().firstOrNull()?.uppercaseChar() ?: return '#'
+        return if (first in 'A'..'Z') first else '#'
+    }
+
+    fun firstIndexByLetter(names: List<String>): Map<Char, Int> {
+        val first = LinkedHashMap<Char, Int>()
+        names.forEachIndexed { index, name ->
+            first.putIfAbsent(sectionLetter(name), index)
+        }
+        return first
+    }
+
+    fun indexForLetter(names: List<String>, letter: Char): Int? {
+        if (names.isEmpty()) return null
+        names.forEachIndexed { index, name ->
+            if (sectionLetter(name) == letter) return index
+        }
+        val requestedRank = sectionRank(letter)
+        names.forEachIndexed { index, name ->
+            if (sectionRank(sectionLetter(name)) > requestedRank) return index
+        }
+        return names.lastIndex
+    }
+
+    private fun sectionRank(letter: Char): Int = when (letter) {
+        '#' -> 0
+        in 'A'..'Z' -> letter - 'A' + 1
+        else -> 0
+    }
+
+    fun hasArtists(names: List<String>, letter: Char): Boolean =
+        firstIndexByLetter(names).containsKey(letter)
+
+    fun displayedLetters(availableHeightDp: Float, minLetterHeightDp: Float = 12f): List<Char?> {
+        if (availableHeightDp <= 0f) return LETTERS.map { it }
+        val needed = LETTERS.size * minLetterHeightDp
+        if (availableHeightDp >= needed) return LETTERS.map { it }
+        val condensed = ArrayList<Char?>()
+        LETTERS.forEachIndexed { index, letter ->
+            if (index % 2 == 0) condensed += letter else condensed += null
+        }
+        return condensed
+    }
+
+    fun letterAtOffset(displayed: List<Char?>, offsetFraction: Float): Char {
+        if (displayed.isEmpty()) return '#'
+        val clamped = offsetFraction.coerceIn(0f, 0.999f)
+        val rawIndex = (clamped * displayed.size).toInt().coerceIn(0, displayed.lastIndex)
+        displayed[rawIndex]?.let { return it }
+        for (i in rawIndex until displayed.size) {
+            displayed[i]?.let { return it }
+        }
+        for (i in rawIndex downTo 0) {
+            displayed[i]?.let { return it }
+        }
+        return '#'
+    }
+}
