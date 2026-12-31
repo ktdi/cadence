@@ -2,7 +2,7 @@
 
 Cadence is a fully offline Android music player inspired by Musicolet. It keeps the features people rely on — especially independent multi-queue playback — and wraps them in a modern Material 3 interface.
 
-The app targets **Android 9 (API 28) and above**. It never requests the `INTERNET` permission and does not include ads, analytics, or network calls.
+The app targets **Android 7.0 (API 24) and above**. It never requests the `INTERNET` permission and does not include ads, analytics, or network calls.
 
 ## Features
 
@@ -81,14 +81,14 @@ app/build/outputs/apk/debug/app-debug.apk
 ## Install on a device
 
 1. Enable **Install unknown apps** for your file manager or `adb`.
-2. Copy the APK to an Android 9+ device, or run:
+2. Copy the APK to an Android 7.0+ device, or run:
 
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 3. Open Cadence and grant audio access:
-   - Android 9–12: storage / media permission
+   - Android 7–12: storage / media permission
    - Android 13+: music and audio, plus notifications
 4. Cadence scans the local library and stays offline after that.
 

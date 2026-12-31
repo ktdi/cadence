@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "app.cadence.player"
-        minSdk = 28
+        minSdk = 24
         targetSdk = 35
         versionCode = 3
         versionName = "0.1.5"
@@ -42,6 +42,8 @@ android {
     }
 
     compileOptions {
+        // java.nio.file (used by jaudiotagger and M3U export) is missing below API 26.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -77,6 +79,8 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.3")
+
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)

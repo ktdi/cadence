@@ -221,7 +221,9 @@ class TagEditor(private val context: Context) {
                     openAndWrite(uri, edited)
                     refreshMediaStore(track)
                     TagWriteResult.Success
-                } catch (recoverable: RecoverableSecurityException) {
+                } catch (recoverable: SecurityException) {
+                    // RecoverableSecurityException only exists on API 29+.
+                    if (Build.VERSION.SDK_INT < 29 || recoverable !is RecoverableSecurityException) throw recoverable
                     TagWriteResult.NeedsPermission(recoverable.userAction.actionIntent.intentSender) {
                         try {
                             openAndWrite(uri, edited)
