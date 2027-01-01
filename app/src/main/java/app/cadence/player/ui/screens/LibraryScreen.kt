@@ -1,7 +1,9 @@
 package app.cadence.player.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -41,6 +43,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
@@ -110,7 +113,9 @@ import app.cadence.player.domain.QueueSnapshot
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
+import app.cadence.player.domain.AudiobookCatalog
 import app.cadence.player.ui.components.AlbumArt
+import app.cadence.player.ui.components.formatDuration
 import app.cadence.player.ui.components.TrackRow
 import app.cadence.player.ui.icons.CadenceIcons
 import app.cadence.player.ui.layout.LocalBottomChrome
@@ -129,6 +134,7 @@ fun LibraryScreen(
     onShowFolderFilters: (Boolean) -> Unit = {},
     playerBar: (@Composable () -> Unit)? = null,
     onSearchImeVisible: (Boolean) -> Unit = {},
+    onOpenAudiobookSettings: () -> Unit = {},
     onEditTags: (List<Track>) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
@@ -136,6 +142,7 @@ fun LibraryScreen(
     var detailTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var detailTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var detailQueueId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var detailAudiobook by remember { mutableStateOf<app.cadence.player.domain.Audiobook?>(null) }
     var detailGroupedByAlbum by rememberSaveable { mutableStateOf(false) }
     var detailFromAlbumArtist by rememberSaveable { mutableStateOf(false) }
     var expandedAlbums by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -209,6 +216,7 @@ fun LibraryScreen(
             detailTitle != null -> {
                 detailTitle = null
                 detailQueueId = null
+                detailAudiobook = null
                 detailGroupedByAlbum = false
                 detailFromAlbumArtist = false
                 expandedAlbums = emptyList()
@@ -218,9 +226,9 @@ fun LibraryScreen(
         }
     }
 
-    val songKeys by produceState(emptyList<Pair<Track, String>>(), state.tracks) {
+    val songKeys by produceState(emptyList<Pair<Track, String>>(), state.musicTracks) {
         value = withContext(Dispatchers.Default) {
-            state.tracks.map { it to ListSearch.songKey(it) }
+            state.musicTracks.map { it to ListSearch.songKey(it) }
         }
     }
     val albumKeys by produceState(emptyMap<Long, String>(), state.albums) {
@@ -243,9 +251,9 @@ fun LibraryScreen(
             state.genres.associate { it.name to ListSearch.nameKey(it.name) }
         }
     }
-    val visibleTracks = remember(state.tracks, songKeys, appliedQuery) {
-        if (appliedQuery.isEmpty()) state.tracks
-        else if (songKeys.isEmpty()) state.tracks.filter { ListSearch.matchesSong(appliedQuery, it) }
+    val visibleTracks = remember(state.musicTracks, songKeys, appliedQuery) {
+        if (appliedQuery.isEmpty()) state.musicTracks
+        else if (songKeys.isEmpty()) state.musicTracks.filter { ListSearch.matchesSong(appliedQuery, it) }
         else songKeys.filter { ListSearch.matchesNormalized(appliedQuery, it.second) }.map { it.first }
     }
     val visibleAlbums = remember(state.albums, albumKeys, appliedQuery) {
@@ -297,18 +305,31 @@ fun LibraryScreen(
                 onBack = {
                     detailTitle = null
                     detailQueueId = null
+                    detailAudiobook = null
                     detailGroupedByAlbum = false
                     detailFromAlbumArtist = false
                     expandedAlbums = emptyList()
                 },
                 onPlay = {
+                    val book = detailAudiobook
                     val queueId = detailQueueId
-                    if (queueId != null) viewModel.playExistingQueue(queueId) else viewModel.playTracks(detailTracks)
+                    when {
+                        book != null -> viewModel.playAudiobook(book, resume = true)
+                        queueId != null -> viewModel.playExistingQueue(queueId)
+                        else -> viewModel.playTracks(detailTracks)
+                    }
                 },
                 onShuffle = {
+                    val book = detailAudiobook
                     val queueId = detailQueueId
-                    if (queueId != null) viewModel.playExistingQueue(queueId, shuffle = true) else viewModel.shuffleTracks(detailTracks)
+                    when {
+                        book != null -> viewModel.playAudiobook(book, resume = false)
+                        queueId != null -> viewModel.playExistingQueue(queueId, shuffle = true)
+                        else -> viewModel.shuffleTracks(detailTracks)
+                    }
                 },
+                playLabel = if (detailAudiobook != null) "Resume" else "Play",
+                shuffleLabel = if (detailAudiobook != null) "Play" else "Shuffle",
             )
             if (detailTracks.isEmpty()) {
                 EmptyLibraryMessage("No songs in this folder")
@@ -327,7 +348,14 @@ fun LibraryScreen(
                     onEditTags = onEditTags,
                 )
             } else {
-                TrackList(detailTracks, state, viewModel, onEditTags, queueId = detailQueueId)
+                TrackList(
+                    detailTracks,
+                    state,
+                    viewModel,
+                    onEditTags,
+                    queueId = detailQueueId,
+                    audiobook = detailAudiobook,
+                )
             }
             }
             if (playerBar != null) {
@@ -355,7 +383,7 @@ fun LibraryScreen(
         ) {
         Box(Modifier.fillMaxSize().nestedScroll(hideKeyboardOnScroll)) {
             when (selectedTab) {
-                LibraryTab.SONGS -> FilteredList(appliedQuery, visibleTracks.isEmpty() && state.tracks.isNotEmpty()) {
+                LibraryTab.SONGS -> FilteredList(appliedQuery, visibleTracks.isEmpty() && state.musicTracks.isNotEmpty()) {
                     TrackList(visibleTracks, state, viewModel, onEditTags)
                 }
                 LibraryTab.FOLDERS -> FolderPane(
@@ -421,6 +449,19 @@ fun LibraryScreen(
                         detailGroupedByAlbum = false
                     }
                 }
+                LibraryTab.AUDIOBOOKS -> AudiobooksPane(
+                    state = state,
+                    viewModel = viewModel,
+                    query = appliedQuery,
+                    onChooseFolders = onOpenAudiobookSettings,
+                    onOpen = { book ->
+                        detailTitle = book.title
+                        detailTracks = book.chapters
+                        detailQueueId = null
+                        detailAudiobook = book
+                        detailGroupedByAlbum = false
+                    },
+                )
                 LibraryTab.PLAYLISTS -> PlaylistPane(
                     state = state,
                     viewModel = viewModel,
@@ -665,6 +706,7 @@ private fun TrackList(
     viewModel: MainViewModel,
     onEditTags: (List<Track>) -> Unit,
     queueId: Long? = null,
+    audiobook: app.cadence.player.domain.Audiobook? = null,
 ) {
     val layout = LocalCadenceLayout.current
     LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
@@ -678,6 +720,8 @@ private fun TrackList(
                 onClick = {
                     if (state.selectionMode) {
                         viewModel.toggleSelected(track.id)
+                    } else if (audiobook != null) {
+                        viewModel.playAudiobook(audiobook, resume = false, startIndex = index)
                     } else if (queueId != null) {
                         viewModel.playExistingQueue(queueId, index)
                     } else {
@@ -1121,6 +1165,10 @@ private fun FolderPane(
                                         viewModel.tracksForFolderPlayback(folder.path, includeSubfolders = false),
                                     )
                                 },
+                                audiobookFolder = folder.path in state.settings.audiobookFolders,
+                                onToggleAudiobookFolder = {
+                                    viewModel.setAudiobookFolder(folder.path, folder.path !in state.settings.audiobookFolders)
+                                },
                             )
                         }
                     }
@@ -1229,6 +1277,10 @@ private fun FolderPane(
                                     viewModel.tracksForFolderPlayback(child.path, includeSubfolders = true),
                                 )
                             },
+                            audiobookFolder = child.path in state.settings.audiobookFolders,
+                            onToggleAudiobookFolder = {
+                                viewModel.setAudiobookFolder(child.path, child.path !in state.settings.audiobookFolders)
+                            },
                         )
                     }
                     itemsIndexed(visibleTracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
@@ -1308,6 +1360,7 @@ private fun FolderIndexedList(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderRow(
     name: String,
@@ -1315,12 +1368,18 @@ private fun FolderRow(
     playEnabled: Boolean,
     onOpen: () -> Unit,
     onPlay: () -> Unit,
+    audiobookFolder: Boolean = false,
+    onToggleAudiobookFolder: (() -> Unit)? = null,
 ) {
     val layout = LocalCadenceLayout.current
+    var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = { if (onToggleAudiobookFolder != null) menu = true },
+            )
             .padding(
                 start = layout.listHorizontalPadding.dp,
                 end = if (layout.isCompact) 2.dp else 4.dp,
@@ -1349,6 +1408,15 @@ private fun FolderRow(
                 contentDescription = "Play $name",
             )
         }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text(if (audiobookFolder) "Remove from audiobook folders" else "Set as audiobook folder") },
+                onClick = {
+                    menu = false
+                    onToggleAudiobookFolder?.invoke()
+                },
+            )
+        }
     }
 }
 
@@ -1360,6 +1428,8 @@ private fun FolderPlaybackBar(
     onBack: () -> Unit,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
+    playLabel: String = "Play",
+    shuffleLabel: String = "Shuffle",
 ) {
     val layout = LocalCadenceLayout.current
     Row(
@@ -1377,8 +1447,8 @@ private fun FolderPlaybackBar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        TextButton(onClick = onPlay, enabled = tracks.isNotEmpty()) { Text("Play") }
-        TextButton(onClick = onShuffle, enabled = tracks.isNotEmpty()) { Text("Shuffle") }
+        TextButton(onClick = onPlay, enabled = tracks.isNotEmpty()) { Text(playLabel) }
+        TextButton(onClick = onShuffle, enabled = tracks.isNotEmpty()) { Text(shuffleLabel) }
     }
 }
 
@@ -1530,6 +1600,74 @@ private fun PlaylistPane(
                 modifier = Modifier.padding(layout.screenPadding.dp),
             ) {
                 Text("Create empty playlist")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AudiobooksPane(
+    state: LibraryUiState,
+    viewModel: MainViewModel,
+    query: String,
+    onChooseFolders: () -> Unit,
+    onOpen: (app.cadence.player.domain.Audiobook) -> Unit,
+) {
+    val layout = LocalCadenceLayout.current
+    if (state.settings.audiobookFolders.isEmpty()) {
+        Column(Modifier.padding(layout.screenPadding.dp)) {
+            EmptyLibraryMessage("Choose an audiobook folder to see books here.")
+            TextButton(onClick = onChooseFolders) { Text("Choose audiobook folder") }
+        }
+        return
+    }
+    val books = remember(state.audiobooks, query) {
+        if (query.isEmpty()) state.audiobooks
+        else state.audiobooks.filter {
+            ListSearch.matchesName(query, it.title) || ListSearch.matchesName(query, it.author)
+        }
+    }
+    if (books.isEmpty()) {
+        EmptyLibraryMessage(if (query.isEmpty()) "No audiobooks in the selected folders" else "No matches")
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
+        items(books, key = { it.id }) { book ->
+            val progress = state.audiobookProgress[book.id]
+            val remaining = AudiobookCatalog.remainingMs(book, progress)
+            val fraction = if (book.durationMs <= 0L) 0f else {
+                ((book.durationMs - remaining).toFloat() / book.durationMs.toFloat()).coerceIn(0f, 1f)
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpen(book) }
+                    .padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
+            ) {
+                AlbumArt(book.cover, Modifier.size(layout.trackArtSize.dp), corner = layout.trackArtCorner.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(book.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOfNotNull(
+                            book.author.takeIf { it.isNotBlank() },
+                            "${book.chapterCount} chapters",
+                            formatDuration(book.durationMs),
+                            if (progress != null) AudiobookCatalog.remainingLabel(remaining) else null,
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp),
+                        )
+                    }
+                }
             }
         }
     }

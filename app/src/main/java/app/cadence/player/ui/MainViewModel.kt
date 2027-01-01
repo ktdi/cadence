@@ -8,10 +8,15 @@ import app.cadence.player.CadenceApp
 import app.cadence.player.data.media.StorageVolumeCatalog
 import app.cadence.player.data.prefs.CadenceSettings
 import app.cadence.player.data.tags.TagWriteResult
+import app.cadence.player.data.db.AudiobookProgressEntity
+import app.cadence.player.domain.Audiobook
+import app.cadence.player.domain.AudiobookCatalog
+import app.cadence.player.domain.AudiobookProgress
 import app.cadence.player.domain.AbRepeatState
 import app.cadence.player.domain.Destination
 import app.cadence.player.domain.DestinationOrder
 import app.cadence.player.domain.FolderBrowseMode
+import app.cadence.player.domain.FolderPaths
 import app.cadence.player.domain.LibraryIndex
 import app.cadence.player.domain.LibraryOrganizer
 import app.cadence.player.domain.LibraryTab
@@ -50,6 +55,9 @@ import kotlinx.coroutines.withContext
 
 data class LibraryUiState(
     val tracks: List<Track> = emptyList(),
+    val musicTracks: List<Track> = emptyList(),
+    val audiobooks: List<app.cadence.player.domain.Audiobook> = emptyList(),
+    val audiobookProgress: Map<String, app.cadence.player.domain.AudiobookProgress> = emptyMap(),
     val scanning: Boolean = false,
     val favorites: Set<Long> = emptySet(),
     val queues: List<QueueSnapshot> = emptyList(),
@@ -93,6 +101,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val libraryIndex = MutableStateFlow(LibraryIndex.EMPTY)
     private val selectedLibraryTab = MutableStateFlow(LibraryTab.FOLDERS)
     private val storageVolumes = MutableStateFlow(StorageVolumeCatalog.load(application))
+    private val audiobookProgress = MutableStateFlow<Map<String, app.cadence.player.domain.AudiobookProgress>>(emptyMap())
+    private var playingBookId: String? = null
 
     val positionMs: StateFlow<Long> = container.playback.positionMs
 
@@ -108,6 +118,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ) { library, playback, search, selection, extra ->
             LibraryUiState(
                 tracks = library.first,
+                musicTracks = AudiobookCatalog.musicTracks(
+                    library.first,
+                    extra.settings.audiobookFolders,
+                    extra.settings.hideAudiobooksFromLibrary,
+                ),
+                audiobooks = AudiobookCatalog.books(library.first, extra.settings.audiobookFolders),
+                audiobookProgress = audiobookProgress.value,
                 scanning = library.second,
                 favorites = library.third,
                 queues = playback.first,
@@ -132,19 +149,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 playlists = extra.playlists,
             )
         },
-        combine(selectedLibraryTab, storageVolumes) { tab, volumes -> tab to volumes },
+        combine(selectedLibraryTab, storageVolumes, audiobookProgress) { tab, volumes, progress ->
+            Triple(tab, volumes, progress)
+        },
     ) { state, tabAndVolumes ->
         state.copy(
             selectedLibraryTab = state.settings.libraryTabs.resolveActive(tabAndVolumes.first),
             storageVolumes = tabAndVolumes.second,
+            audiobookProgress = tabAndVolumes.third,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init {
         viewModelScope.launch {
             container.prefs.settings.collect { settings ->
+                val previous = settingsState.value
                 settingsState.value = settings
                 selectedLibraryTab.value = settings.libraryTabs.resolveActive(selectedLibraryTab.value)
+                if (previous.audiobookFolders != settings.audiobookFolders ||
+                    previous.hideAudiobooksFromLibrary != settings.hideAudiobooksFromLibrary
+                ) {
+                    rebuildIndex(container.library.tracks.value)
+                }
+            }
+        }
+        viewModelScope.launch {
+            audiobookProgress.value = container.db.audiobookProgressDao().getAll().associate {
+                it.bookId to AudiobookProgress(it.bookId, it.trackId, it.positionMs)
+            }
+        }
+        viewModelScope.launch {
+            var wasPlaying = false
+            while (isActive) {
+                val playing = container.playback.state.value.isPlaying
+                if (playing || wasPlaying) saveAudiobookProgress()
+                wasPlaying = playing
+                delay(if (playing) 5_000 else 1_000)
             }
         }
         viewModelScope.launch {
@@ -156,8 +196,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val previousTabs = libraryIndex.value.indexedTabs
                 val active = settingsState.value.libraryTabs.resolveActive(selectedLibraryTab.value)
                 val seeded = withContext(Dispatchers.Default) {
-                    var index = LibraryIndex.skeleton(tracks)
-                    (previousTabs + active).forEach { tab -> index = index.withTab(tab) }
+                    val music = musicTracksFor(tracks)
+                    var index = LibraryIndex.skeleton(tracks, music)
+                    (previousTabs + active).forEach { tab -> index = index.withTab(tab, music) }
                     index
                 }
                 libraryIndex.value = seeded
@@ -165,12 +206,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            combine(searchQuery, container.library.tracks) { query, tracks -> query to tracks }
-                .collectLatest { (query, tracks) ->
+            combine(searchQuery, container.library.tracks, settingsState) { query, tracks, settings ->
+                Triple(query, tracks, settings)
+            }.collectLatest { (query, tracks, settings) ->
                     searchResults.value = if (query.isBlank()) {
                         SearchResults()
                     } else {
-                        withContext(Dispatchers.Default) { LibraryOrganizer.search(tracks, query) }
+                        val music = AudiobookCatalog.musicTracks(
+                            tracks,
+                            settings.audiobookFolders,
+                            settings.hideAudiobooksFromLibrary,
+                        )
+                        withContext(Dispatchers.Default) { LibraryOrganizer.search(music, query) }
                     }
                 }
         }
@@ -244,7 +291,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         playTracks(tracks.shuffled())
     }
 
-    fun playPause() = container.playback.playPause()
+    fun playPause() {
+        container.playback.playPause()
+        viewModelScope.launch { saveAudiobookProgress() }
+    }
     fun next() = container.playback.next()
     fun previous() = container.playback.previous()
     fun seekTo(position: Long) = container.playback.seekTo(position)
@@ -469,7 +519,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         while (true) {
             val current = libraryIndex.value
             if (current.isIndexed(tab)) return
-            val next = withContext(Dispatchers.Default) { current.withTab(tab) }
+            val next = withContext(Dispatchers.Default) { current.withTab(tab, current.musicTracks) }
             if (libraryIndex.compareAndSet(current, next)) return
         }
     }
@@ -512,6 +562,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ),
             )
         }
+    }
+
+    fun setAudiobookFolder(path: String, enabled: Boolean) {
+        val normalized = FolderPaths.normalize(path)
+        if (normalized.isEmpty()) return
+        updateSettings { settings ->
+            val next = if (enabled) settings.audiobookFolders + normalized else settings.audiobookFolders - normalized
+            settings.copy(audiobookFolders = next)
+        }
+    }
+
+    fun playAudiobook(book: Audiobook, resume: Boolean, startIndex: Int? = null) {
+        if (book.chapters.isEmpty()) return
+        viewModelScope.launch {
+            val progress = audiobookProgress.value[book.id]
+            val (resumeIndex, resumePosition) = if (startIndex != null) {
+                startIndex.coerceIn(0, book.chapters.lastIndex) to 0L
+            } else if (resume) {
+                AudiobookCatalog.resume(book.chapters, progress)
+            } else {
+                0 to 0L
+            }
+            playingBookId = book.id
+            container.queues.mutate {
+                val queue = ensureAudiobookQueue()
+                switchQueue(queue.id)
+                replace(queue.id, book.chapters.map { it.id }, resumeIndex, resumePosition)
+                setShuffle(false)
+            }
+            container.playback.reloadQueue(play = true)
+            saveAudiobookProgress()
+        }
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val now = container.playback.state.value
+        val target = (container.playback.positionMs.value + deltaMs).coerceIn(0L, now.durationMs.coerceAtLeast(0L))
+        container.playback.seekTo(target)
+    }
+
+    fun playPauseAndSave() {
+        container.playback.playPause()
+        viewModelScope.launch { saveAudiobookProgress() }
+    }
+
+    private fun musicTracksFor(tracks: List<Track>): List<Track> {
+        val settings = settingsState.value
+        return AudiobookCatalog.musicTracks(tracks, settings.audiobookFolders, settings.hideAudiobooksFromLibrary)
+    }
+
+    private suspend fun rebuildIndex(tracks: List<Track>) {
+        val music = musicTracksFor(tracks)
+        val seeded = withContext(Dispatchers.Default) {
+            LibraryIndex.skeleton(tracks, music).withAllTabs()
+        }
+        libraryIndex.value = seeded
+    }
+
+    private suspend fun saveAudiobookProgress() {
+        val bookId = playingBookId ?: return
+        if (container.queues.snapshot().name != AudiobookCatalog.QUEUE_NAME) return
+        val trackId = container.playback.state.value.trackId ?: return
+        val position = container.playback.positionMs.value
+        val progress = AudiobookProgress(bookId, trackId, position)
+        audiobookProgress.value = audiobookProgress.value + (bookId to progress)
+        container.db.audiobookProgressDao().upsert(
+            AudiobookProgressEntity(bookId, trackId, position, System.currentTimeMillis()),
+        )
     }
 
     fun playExistingQueue(id: Long, startIndex: Int = 0, shuffle: Boolean = false) {

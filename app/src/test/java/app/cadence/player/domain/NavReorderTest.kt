@@ -16,6 +16,7 @@ class NavReorderTest {
             LibraryTab.ALBUM_ARTISTS,
             LibraryTab.GENRES,
             LibraryTab.PLAYLISTS,
+            LibraryTab.AUDIOBOOKS,
         ).inOrder()
         assertThat(layout.order.first()).isEqualTo(LibraryTab.FOLDERS)
         assertThat(layout.hidden).containsExactly(LibraryTab.FOLDERS)

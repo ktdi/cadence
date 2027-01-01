@@ -17,6 +17,7 @@ class LibraryTabLayoutTest {
             LibraryTab.ALBUM_ARTISTS,
             LibraryTab.GENRES,
             LibraryTab.PLAYLISTS,
+            LibraryTab.AUDIOBOOKS,
         )
         assertThat(layout.order.take(2)).containsExactly(LibraryTab.FOLDERS, LibraryTab.ARTISTS).inOrder()
     }
@@ -36,6 +37,7 @@ class LibraryTabLayoutTest {
             LibraryTab.ARTISTS,
             LibraryTab.ALBUMS,
             LibraryTab.ALBUM_ARTISTS,
+            LibraryTab.AUDIOBOOKS,
         ).inOrder()
         assertThat(layout.hidden).containsExactly(LibraryTab.GENRES)
         assertThat(layout.visibleTabs()).doesNotContain(LibraryTab.GENRES)
@@ -46,7 +48,7 @@ class LibraryTabLayoutTest {
         val shown = LibraryTabLayout(hidden = emptySet())
         val hiddenOne = shown.setVisible(LibraryTab.GENRES, false)
         assertThat(hiddenOne.visibleTabs()).doesNotContain(LibraryTab.GENRES)
-        assertThat(hiddenOne.visibleTabs()).hasSize(6)
+        assertThat(hiddenOne.visibleTabs()).hasSize(7)
 
         val hiddenMany = hiddenOne
             .setVisible(LibraryTab.FOLDERS, false)
@@ -56,6 +58,7 @@ class LibraryTabLayoutTest {
             LibraryTab.ARTISTS,
             LibraryTab.SONGS,
             LibraryTab.ALBUMS,
+            LibraryTab.AUDIOBOOKS,
         ).inOrder()
     }
 
@@ -98,12 +101,12 @@ class LibraryTabLayoutTest {
             .moveDown(LibraryTab.FOLDERS)
             .moveUp(LibraryTab.PLAYLISTS)
         assertThat(moved.order.take(2)).containsExactly(LibraryTab.ARTISTS, LibraryTab.FOLDERS).inOrder()
-        assertThat(moved.order.takeLast(2)).containsExactly(LibraryTab.PLAYLISTS, LibraryTab.GENRES).inOrder()
+        assertThat(moved.order.takeLast(2)).containsExactly(LibraryTab.GENRES, LibraryTab.AUDIOBOOKS).inOrder()
 
         val atStart = moved.moveUp(LibraryTab.ARTISTS)
         assertThat(atStart.order.first()).isEqualTo(LibraryTab.ARTISTS)
-        val atEnd = moved.moveDown(LibraryTab.GENRES)
-        assertThat(atEnd.order.last()).isEqualTo(LibraryTab.GENRES)
+        val atEnd = moved.moveDown(LibraryTab.AUDIOBOOKS)
+        assertThat(atEnd.order.last()).isEqualTo(LibraryTab.AUDIOBOOKS)
     }
 
     @Test
@@ -158,7 +161,7 @@ class LibraryTabLayoutTest {
         assertThat(unknownAndPartial.order.first()).isEqualTo(LibraryTab.PLAYLISTS)
         assertThat(unknownAndPartial.order[1]).isEqualTo(LibraryTab.SONGS)
         assertThat(unknownAndPartial.hidden).containsExactly(LibraryTab.FOLDERS)
-        assertThat(unknownAndPartial.visibleTabs()).hasSize(6)
+        assertThat(unknownAndPartial.visibleTabs()).hasSize(7)
     }
 
     @Test

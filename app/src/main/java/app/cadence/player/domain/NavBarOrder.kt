@@ -65,6 +65,7 @@ data class NavBarOrder(
             tabId(LibraryTab.ALBUM_ARTISTS),
             tabId(LibraryTab.GENRES),
             tabId(LibraryTab.PLAYLISTS),
+            tabId(LibraryTab.AUDIOBOOKS),
             destId(Destination.QUEUES),
         )
 

@@ -60,6 +60,7 @@ fun SettingsScreen(
     viewModel: MainViewModel,
     onExportQueue: () -> Unit = {},
     onOpenFolderFilters: () -> Unit = {},
+    onOpenAudiobookFolders: () -> Unit = {},
 ) {
     val backupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let(viewModel::exportBackup)
@@ -109,6 +110,26 @@ fun SettingsScreen(
         }
         Text("Library", style = MaterialTheme.typography.titleLarge)
         LibraryTabsSettings(state, viewModel)
+        Text("Audiobooks", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Pick the folders that hold audiobooks. Each folder inside one of those is treated as a book.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+        TextButton(onClick = onOpenAudiobookFolders) { Text("Audiobook folders") }
+        if (state.settings.audiobookFolders.isNotEmpty()) {
+            Text(
+                "${state.settings.audiobookFolders.size} folder${if (state.settings.audiobookFolders.size == 1) "" else "s"} selected",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Hide audiobooks from music library", modifier = Modifier.weight(1f))
+            Switch(
+                state.settings.hideAudiobooksFromLibrary,
+                { viewModel.updateSettings { s -> s.copy(hideAudiobooksFromLibrary = it) } },
+            )
+        }
         LibraryLayoutSettings(state, viewModel)
         Text("Minimum duration ${(state.settings.minDurationMs / 1000)}s")
         Slider(
@@ -198,7 +219,7 @@ private fun LibraryTabsSettings(
     Column(verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 4.dp else 6.dp)) {
         Text("Library Tabs", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Show or hide Songs, Folders, Albums, Artists, Album artists, Genres, Playlists, Search, and Queues. Long-press and drag icons on the bottom row to reorder them. At least one library tab stays visible.",
+            "Show or hide Songs, Folders, Albums, Artists, Album artists, Genres, Playlists, Audiobooks, Search, and Queues. Long-press and drag icons on the bottom row to reorder them. At least one library tab stays visible.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
         )

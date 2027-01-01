@@ -175,6 +175,12 @@ fun NowPlayingScreen(
                     Text(formatDuration(positionMs), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
                     Text(formatDuration(now.durationMs), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
                 }
+                if (state.activeQueue?.name == "Audiobook") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { viewModel.seekBy(-30_000) }) { Text("-30s", color = Color.White) }
+                        TextButton(onClick = { viewModel.seekBy(30_000) }) { Text("+30s", color = Color.White) }
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(metrics.transportSpacing.dp),
@@ -217,7 +223,11 @@ fun NowPlayingScreen(
                 AnimatedVisibility(showSpeed) {
                     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                         Text("Speed ${"%.2f".format(state.settings.playbackSpeed)}x", color = Color.White)
-                        Slider(value = state.settings.playbackSpeed, onValueChange = { viewModel.applySpeed(it, state.settings.playbackPitch) }, valueRange = 0.5f..2f)
+                        Slider(
+                            value = state.settings.playbackSpeed,
+                            onValueChange = { viewModel.applySpeed(it, state.settings.playbackPitch) },
+                            valueRange = if (state.activeQueue?.name == "Audiobook") 0.75f..2f else 0.5f..2f,
+                        )
                         Text("Pitch ${"%.2f".format(state.settings.playbackPitch)}x", color = Color.White)
                         Slider(value = state.settings.playbackPitch, onValueChange = { viewModel.applySpeed(state.settings.playbackSpeed, it) }, valueRange = 0.5f..2f)
                     }

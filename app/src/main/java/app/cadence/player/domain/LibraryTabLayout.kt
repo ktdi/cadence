@@ -8,6 +8,7 @@ enum class LibraryTab(val label: String) {
     ALBUM_ARTISTS("Album artists"),
     GENRES("Genres"),
     PLAYLISTS("Playlists"),
+    AUDIOBOOKS("Audiobooks"),
     ;
 
     companion object {
@@ -19,8 +20,9 @@ enum class LibraryTab(val label: String) {
             ALBUM_ARTISTS,
             GENRES,
             PLAYLISTS,
+            AUDIOBOOKS,
         )
-        val DEFAULT_HIDDEN: Set<LibraryTab> = setOf(SONGS, ALBUMS, ALBUM_ARTISTS, GENRES, PLAYLISTS)
+        val DEFAULT_HIDDEN: Set<LibraryTab> = setOf(SONGS, ALBUMS, ALBUM_ARTISTS, GENRES, PLAYLISTS, AUDIOBOOKS)
 
         fun fromName(raw: String?): LibraryTab? {
             if (raw.isNullOrBlank()) return null
@@ -124,9 +126,16 @@ data class LibraryTabLayout(
             } else {
                 LibraryTabCodec.decodeHidden(hiddenRaw)
             }
+            val order = LibraryTabCodec.decodeOrder(orderRaw)
+            val storedNames = orderRaw.orEmpty().split(',').map { it.trim().uppercase() }
+            val migratedHidden = if (orderRaw.isNullOrBlank() || "AUDIOBOOKS" in storedNames) {
+                hidden
+            } else {
+                hidden + LibraryTab.AUDIOBOOKS
+            }
             return LibraryTabLayout(
-                order = LibraryTabCodec.decodeOrder(orderRaw),
-                hidden = hidden,
+                order = order,
+                hidden = migratedHidden,
             ).normalized()
         }
 

@@ -97,6 +97,7 @@ import app.cadence.player.ui.screens.LibraryScreen
 import app.cadence.player.ui.screens.LyricsScreen
 import app.cadence.player.ui.screens.NowPlayingScreen
 import app.cadence.player.ui.screens.QueuesScreen
+import app.cadence.player.ui.screens.AudiobookFolderScreen
 import app.cadence.player.ui.screens.SettingsScreen
 import app.cadence.player.ui.screens.TagEditorScreen
 
@@ -128,6 +129,7 @@ private fun CadenceRootContent(
     var tagTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var overflow by remember { mutableStateOf(false) }
     var showFolderFilters by remember { mutableStateOf(false) }
+    var showAudiobookFolders by remember { mutableStateOf(false) }
     var searchImeVisible by remember { mutableStateOf(false) }
     var navDragOrder by remember { mutableStateOf<List<String>?>(null) }
     var draggingNavId by remember { mutableStateOf<String?>(null) }
@@ -231,7 +233,9 @@ private fun CadenceRootContent(
                                         )
                                     }
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                                        when (tab) {
+                                        if (showAudiobookFolders) {
+                                            AudiobookFolderScreen(state, viewModel) { showAudiobookFolders = false }
+                                        } else when (tab) {
                                             0 -> LibraryScreen(
                                                 state = state,
                                                 viewModel = viewModel,
@@ -240,6 +244,10 @@ private fun CadenceRootContent(
                                                 onShowFolderFilters = { showFolderFilters = it },
                                                 playerBar = playerBar,
                                                 onSearchImeVisible = { searchImeVisible = it },
+                                                onOpenAudiobookSettings = {
+                                                    tab = 3
+                                                    showAudiobookFolders = true
+                                                },
                                             ) { tracks ->
                                                 tagTracks = tracks
                                                 overlay = Overlay.TAGS
@@ -260,6 +268,7 @@ private fun CadenceRootContent(
                                                     tab = 0
                                                     showFolderFilters = true
                                                 },
+                                                onOpenAudiobookFolders = { showAudiobookFolders = true },
                                             )
                                             else -> LibraryScreen(
                                                 state = state,
@@ -597,6 +606,7 @@ private fun libraryTabIcon(tab: LibraryTab) = when (tab) {
     LibraryTab.ARTISTS, LibraryTab.ALBUM_ARTISTS -> CadenceIcons.Person
     LibraryTab.GENRES -> CadenceIcons.Label
     LibraryTab.PLAYLISTS -> CadenceIcons.QueueMusic
+    LibraryTab.AUDIOBOOKS -> CadenceIcons.Book
 }
 
 @OptIn(ExperimentalFoundationApi::class)

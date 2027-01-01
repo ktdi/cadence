@@ -9,6 +9,7 @@ package app.cadence.player.domain
  */
 data class LibraryIndex(
     val tracks: List<Track> = emptyList(),
+    val musicTracks: List<Track> = tracks,
     val byId: Map<Long, Track> = emptyMap(),
     val albums: List<AlbumGroup> = emptyList(),
     val artists: List<ArtistGroup> = emptyList(),
@@ -38,36 +39,36 @@ data class LibraryIndex(
         if (includeSubfolders) tracksInFolder(path) else tracksDirectlyInFolder(path)
 
     fun tracksInAlbum(albumId: Long): List<Track> =
-        tracks.filter { it.albumId == albumId }.sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { it.title.lowercase() }))
+        musicTracks.filter { it.albumId == albumId }.sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { it.title.lowercase() }))
 
-    fun tracksByArtist(name: String): List<Track> = tracks.filter { it.artist == name }
+    fun tracksByArtist(name: String): List<Track> = musicTracks.filter { it.artist == name }
 
     fun tracksByAlbumArtist(name: String): List<Track> =
-        tracks.filter { it.albumArtist.ifBlank { it.artist } == name }
+        musicTracks.filter { it.albumArtist.ifBlank { it.artist } == name }
 
     fun tracksByGenre(name: String): List<Track> =
-        tracks.filter { it.genre.ifBlank { "Unknown genre" } == name }
+        musicTracks.filter { it.genre.ifBlank { "Unknown genre" } == name }
 
     fun isIndexed(tab: LibraryTab): Boolean = tab in indexedTabs || tab == LibraryTab.SONGS || tab == LibraryTab.PLAYLISTS
 
-    fun withTab(tab: LibraryTab): LibraryIndex {
+    fun withTab(tab: LibraryTab, musicTracks: List<Track> = tracks): LibraryIndex {
         if (isIndexed(tab)) return this
         return when (tab) {
-            LibraryTab.SONGS, LibraryTab.PLAYLISTS -> copy(indexedTabs = indexedTabs + tab)
+            LibraryTab.SONGS, LibraryTab.PLAYLISTS, LibraryTab.AUDIOBOOKS -> copy(indexedTabs = indexedTabs + tab)
             LibraryTab.ALBUMS -> copy(
-                albums = LibraryOrganizer.albums(tracks),
+                albums = LibraryOrganizer.albums(musicTracks),
                 indexedTabs = indexedTabs + tab,
             )
             LibraryTab.ARTISTS -> copy(
-                artists = LibraryOrganizer.artists(tracks),
+                artists = LibraryOrganizer.artists(musicTracks),
                 indexedTabs = indexedTabs + tab,
             )
             LibraryTab.ALBUM_ARTISTS -> copy(
-                albumArtists = LibraryOrganizer.albumArtists(tracks),
+                albumArtists = LibraryOrganizer.albumArtists(musicTracks),
                 indexedTabs = indexedTabs + tab,
             )
             LibraryTab.GENRES -> copy(
-                genres = LibraryOrganizer.genres(tracks),
+                genres = LibraryOrganizer.genres(musicTracks),
                 indexedTabs = indexedTabs + tab,
             )
             LibraryTab.FOLDERS -> copy(
@@ -79,13 +80,14 @@ data class LibraryIndex(
     }
 
     fun withAllTabs(): LibraryIndex =
-        LibraryTab.DEFAULT_ORDER.fold(this) { index, tab -> index.withTab(tab) }
+        LibraryTab.DEFAULT_ORDER.fold(this) { index, tab -> index.withTab(tab, musicTracks) }
 
     companion object {
         val EMPTY = LibraryIndex(indexedTabs = setOf(LibraryTab.SONGS, LibraryTab.PLAYLISTS))
 
-        fun skeleton(tracks: List<Track>): LibraryIndex = LibraryIndex(
+        fun skeleton(tracks: List<Track>, musicTracks: List<Track> = tracks): LibraryIndex = LibraryIndex(
             tracks = tracks,
+            musicTracks = musicTracks,
             byId = tracks.associateBy { it.id },
             indexedTabs = setOf(LibraryTab.SONGS, LibraryTab.PLAYLISTS),
         )

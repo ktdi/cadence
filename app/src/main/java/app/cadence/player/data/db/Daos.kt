@@ -162,6 +162,18 @@ interface LyricsOffsetDao {
 }
 
 @Dao
+interface AudiobookProgressDao {
+    @Query("SELECT * FROM audiobook_progress")
+    suspend fun getAll(): List<AudiobookProgressEntity>
+
+    @Query("SELECT * FROM audiobook_progress WHERE bookId = :bookId")
+    suspend fun get(bookId: String): AudiobookProgressEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: AudiobookProgressEntity)
+}
+
+@Dao
 interface MetaDao {
     @Query("SELECT value FROM meta WHERE key = :key")
     suspend fun get(key: String): String?
