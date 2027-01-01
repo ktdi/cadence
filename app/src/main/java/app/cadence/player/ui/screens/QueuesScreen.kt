@@ -1,5 +1,6 @@
 package app.cadence.player.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ fun QueuesScreen(
     var name by remember { mutableStateOf("") }
     var renamingId by remember { mutableStateOf<Long?>(null) }
     val layout = LocalCadenceLayout.current
+    BackHandler(onBack = onBack)
     Scaffold(
         topBar = {
             TopAppBar(

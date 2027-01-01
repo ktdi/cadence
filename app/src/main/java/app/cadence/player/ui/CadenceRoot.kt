@@ -1,5 +1,6 @@
 package app.cadence.player.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -148,6 +149,9 @@ private fun CadenceRootContent(
             if (overlay == Overlay.QUEUES) overlay = Overlay.NONE
         }
     }
+    BackHandler(enabled = tab != 0 && overlay == Overlay.NONE) {
+        tab = 0
+    }
     LaunchedEffect(state.message) {
         state.message?.let {
             snackbar.showSnackbar(it)
@@ -182,19 +186,14 @@ private fun CadenceRootContent(
                             state.settings.libraryTabs,
                             state.settings.destinationOrder,
                         )
-                        val shownNav = navDragOrder ?: if (tab == 0) {
-                            persistedNav
-                        } else {
-                            persistedNav.filter { it.startsWith(NavBarOrder.DEST_PREFIX) }
-                        }
+                        val shownNav = navDragOrder ?: persistedNav
                         val selectedNavId = if (tab == 0) {
                             NavBarOrder.tabId(state.settings.libraryTabs.resolveActive(state.selectedLibraryTab))
                         } else {
                             when (tab) {
                                 1 -> NavBarOrder.destId(Destination.SEARCH)
                                 2 -> NavBarOrder.destId(Destination.QUEUES)
-                                3 -> NavBarOrder.destId(Destination.SETTINGS)
-                                else -> NavBarOrder.destId(Destination.LIBRARY)
+                                else -> NavBarOrder.destId(Destination.SETTINGS)
                             }
                         }
                         val hideChromeForIme = tab == 0 && searchImeVisible
@@ -299,7 +298,11 @@ private fun CadenceRootContent(
                                             BottomIconRow(
                                                 tab = tab,
                                                 itemIds = shownNav,
-                                                selectedLibraryTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab),
+                                                selectedLibraryTab = if (tab == 0) {
+                                                    state.settings.libraryTabs.resolveActive(state.selectedLibraryTab)
+                                                } else {
+                                                    null
+                                                },
                                                 selectedNavId = selectedNavId,
                                                 viewModel = viewModel,
                                                 draggingId = draggingNavId,
@@ -441,7 +444,7 @@ private fun SelectionActionsBar(
 private fun BottomIconRow(
     tab: Int,
     itemIds: List<String>,
-    selectedLibraryTab: LibraryTab,
+    selectedLibraryTab: LibraryTab?,
     selectedNavId: String,
     viewModel: MainViewModel,
     draggingId: String?,
@@ -496,23 +499,26 @@ private fun BottomIconRow(
                         bringIntoView = id == selectedNavId,
                         iconBounds = iconBounds,
                         onPressedLabel = { pressedLabel = it },
-                        onClick = { viewModel.selectLibraryTab(libraryTab) },
+                        onClick = {
+                            viewModel.selectLibraryTab(libraryTab)
+                            onLibrary()
+                        },
                         onDragStart = onDragStart,
                         onDrag = onDrag,
                         onDragEnd = onDragEnd,
                     )
                 } else if (destination != null) {
                     val selected = when (destination) {
-                        Destination.LIBRARY -> tab == 0
                         Destination.SEARCH -> tab == 1
                         Destination.QUEUES -> tab == 2
                         Destination.SETTINGS -> tab == 3
+                        Destination.LIBRARY -> false
                     }
                     val icon = when (destination) {
-                        Destination.LIBRARY -> CadenceIcons.LibraryMusic
                         Destination.SEARCH -> Icons.Rounded.Search
                         Destination.QUEUES -> CadenceIcons.QueueMusic
                         Destination.SETTINGS -> Icons.Rounded.Settings
+                        Destination.LIBRARY -> CadenceIcons.LibraryMusic
                     }
                     NamedIcon(
                         id = id,
@@ -526,10 +532,10 @@ private fun BottomIconRow(
                         onPressedLabel = { pressedLabel = it },
                         onClick = {
                             when (destination) {
-                                Destination.LIBRARY -> onLibrary()
                                 Destination.SEARCH -> onSearch()
                                 Destination.QUEUES -> onQueues()
                                 Destination.SETTINGS -> onSettings()
+                                Destination.LIBRARY -> onLibrary()
                             }
                         },
                         onDragStart = onDragStart,

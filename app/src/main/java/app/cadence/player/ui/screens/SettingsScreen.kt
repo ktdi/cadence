@@ -213,7 +213,7 @@ private fun LibraryTabsSettings(
             )
         }
         state.settings.destinationOrder.normalized().order.forEach { destination ->
-            val locked = destination == Destination.LIBRARY || destination == Destination.SETTINGS
+            val locked = destination == Destination.SETTINGS
             LibraryTabSettingsRow(
                 label = destination.label,
                 visible = locked || state.settings.destinationOrder.isVisible(destination),

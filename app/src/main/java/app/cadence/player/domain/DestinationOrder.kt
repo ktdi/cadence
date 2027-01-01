@@ -8,7 +8,7 @@ enum class Destination(val label: String) {
     ;
 
     companion object {
-        val DEFAULT_ORDER: List<Destination> = entries.toList()
+        val DEFAULT_ORDER: List<Destination> = listOf(SEARCH, QUEUES, SETTINGS)
 
         fun fromName(raw: String?): Destination? {
             if (raw.isNullOrBlank()) return null
@@ -23,7 +23,7 @@ data class DestinationOrder(
 ) {
     fun normalized(): DestinationOrder {
         val seen = LinkedHashSet<Destination>()
-        order.forEach { seen.add(it) }
+        order.forEach { if (it != Destination.LIBRARY) seen.add(it) }
         Destination.DEFAULT_ORDER.forEach { seen.add(it) }
         val nextHidden = hidden.filter { it == Destination.SEARCH || it == Destination.QUEUES }.toSet()
         return DestinationOrder(seen.toList(), nextHidden)

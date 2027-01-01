@@ -8,9 +8,9 @@ class NavBarOrderTest {
     fun missingStoredOrderMigratesTabsThenDestinations() {
         val migrated = NavBarOrder.fromStored(null, LibraryTabLayout(), DestinationOrder())
         assertThat(migrated.order.first()).isEqualTo(NavBarOrder.tabId(LibraryTab.SONGS))
-        assertThat(migrated.order).contains(NavBarOrder.destId(Destination.LIBRARY))
+        assertThat(migrated.order).doesNotContain(NavBarOrder.destId(Destination.LIBRARY))
         assertThat(migrated.order.indexOf(NavBarOrder.tabId(LibraryTab.PLAYLISTS)))
-            .isLessThan(migrated.order.indexOf(NavBarOrder.destId(Destination.LIBRARY)))
+            .isLessThan(migrated.order.indexOf(NavBarOrder.destId(Destination.SEARCH)))
     }
 
     @Test
@@ -19,11 +19,11 @@ class NavBarOrderTest {
         val destinations = DestinationOrder().setVisible(Destination.SEARCH, false)
         val base = NavBarOrder.migrated(tabs, destinations)
         val visible = base.visible(tabs, destinations).toMutableList()
-        val library = NavBarOrder.destId(Destination.LIBRARY)
-        visible.remove(library)
-        visible.add(0, library)
+        val settings = NavBarOrder.destId(Destination.SETTINGS)
+        visible.remove(settings)
+        visible.add(0, settings)
         val moved = base.reorderVisible(visible, tabs, destinations)
-        assertThat(moved.visible(tabs, destinations).first()).isEqualTo(library)
+        assertThat(moved.visible(tabs, destinations).first()).isEqualTo(settings)
         assertThat(moved.order).contains(NavBarOrder.tabId(LibraryTab.FOLDERS))
         assertThat(moved.visible(tabs, destinations)).doesNotContain(NavBarOrder.tabId(LibraryTab.FOLDERS))
         assertThat(moved.visible(tabs, destinations)).doesNotContain(NavBarOrder.destId(Destination.SEARCH))
@@ -39,8 +39,16 @@ class NavBarOrderTest {
         assertThat(stored.order.first()).isEqualTo(NavBarOrder.destId(Destination.SETTINGS))
         assertThat(stored.order).contains(NavBarOrder.tabId(LibraryTab.FOLDERS))
         assertThat(stored.order).doesNotContain("tab:NOPE")
+        assertThat(stored.order).doesNotContain(NavBarOrder.destId(Destination.LIBRARY))
         val encoded = NavBarOrderCodec.encode(stored)
         assertThat(NavBarOrder.fromStored(encoded, LibraryTabLayout(), DestinationOrder())).isEqualTo(stored)
+        val legacy = NavBarOrder.fromStored(
+            "dest:LIBRARY,tab:SONGS,dest:SETTINGS",
+            LibraryTabLayout(),
+            DestinationOrder(),
+        )
+        assertThat(legacy.order).doesNotContain(NavBarOrder.destId(Destination.LIBRARY))
+        assertThat(legacy.order.first()).isEqualTo(NavBarOrder.tabId(LibraryTab.SONGS))
     }
 
     @Test
