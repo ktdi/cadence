@@ -95,6 +95,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.player.domain.AlbumGroup
@@ -153,8 +155,7 @@ fun LibraryScreen(
     var listQuery by remember { mutableStateOf("") }
     var appliedQuery by remember { mutableStateOf("") }
     var searchExpanded by remember { mutableStateOf(false) }
-    var everythingExpanded by rememberSaveable { mutableStateOf(true) }
-    var seeAllGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchAll by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
     val density = LocalDensity.current
@@ -183,6 +184,7 @@ fun LibraryScreen(
         listQuery = ""
         appliedQuery = ""
         searchExpanded = false
+        searchAll = false
         viewModel.setSearch("")
         hideKeyboard()
     }
@@ -190,6 +192,7 @@ fun LibraryScreen(
         listQuery = ""
         appliedQuery = ""
         searchExpanded = false
+        searchAll = false
         viewModel.setSearch("")
         hideKeyboard()
     }
@@ -199,10 +202,10 @@ fun LibraryScreen(
             keyboard?.show()
         }
     }
-    LaunchedEffect(listQuery) {
+    LaunchedEffect(listQuery, searchAll) {
         delay(app.cadence.player.domain.QueryDebounce.DELAY_MS)
         appliedQuery = withContext(Dispatchers.Default) { ListSearch.normalize(listQuery) }
-        viewModel.setSearch(listQuery)
+        viewModel.setSearch(if (searchAll) listQuery else "")
     }
     val hideKeyboardOnScroll = remember {
         object : NestedScrollConnection {
@@ -215,7 +218,6 @@ fun LibraryScreen(
     BackHandler(
         enabled = showFolderFilters ||
             detailTitle != null ||
-            seeAllGroup != null ||
             searchExpanded ||
             listQuery.isNotBlank() ||
             (selectedTab == LibraryTab.FOLDERS && treeMode && folderPath.isNotBlank()),
@@ -230,7 +232,6 @@ fun LibraryScreen(
                 detailFromAlbumArtist = false
                 expandedAlbums = emptyList()
             }
-            seeAllGroup != null -> seeAllGroup = null
             searchExpanded || listQuery.isNotBlank() -> clearListQuery()
             else -> folderPath = StorageLabels.browseParent(folderPath)
         }
@@ -266,26 +267,30 @@ fun LibraryScreen(
     var visibleArtists by remember { mutableStateOf(state.artists) }
     var visibleAlbumArtists by remember { mutableStateOf(state.albumArtists) }
     var visibleGenres by remember { mutableStateOf(state.genres) }
-    LaunchedEffect(state.musicTracks, songKeys, appliedQuery) {
+    LaunchedEffect(state.musicTracks, songKeys, appliedQuery, searchAll) {
+        if (searchAll) return@LaunchedEffect
         visibleTracks = withContext(Dispatchers.Default) {
             if (appliedQuery.isEmpty()) state.musicTracks
             else if (songKeys.isEmpty()) state.musicTracks
             else songKeys.filter { ListSearch.matchesNormalized(appliedQuery, it.second) }.map { it.first }
         }
     }
-    LaunchedEffect(state.albums, albumKeys, appliedQuery) {
+    LaunchedEffect(state.albums, albumKeys, appliedQuery, searchAll) {
+        if (searchAll) return@LaunchedEffect
         visibleAlbums = withContext(Dispatchers.Default) {
             if (appliedQuery.isEmpty()) state.albums
             else state.albums.filter { ListSearch.matchesNormalized(appliedQuery, albumKeys[it.albumId] ?: ListSearch.nameKey(it.name)) }
         }
     }
-    LaunchedEffect(state.artists, artistKeys, appliedQuery) {
+    LaunchedEffect(state.artists, artistKeys, appliedQuery, searchAll) {
+        if (searchAll) return@LaunchedEffect
         visibleArtists = withContext(Dispatchers.Default) {
             if (appliedQuery.isEmpty()) state.artists
             else state.artists.filter { ListSearch.matchesNormalized(appliedQuery, artistKeys[it.name] ?: ListSearch.nameKey(it.name)) }
         }
     }
-    LaunchedEffect(state.albumArtists, albumArtistKeys, appliedQuery) {
+    LaunchedEffect(state.albumArtists, albumArtistKeys, appliedQuery, searchAll) {
+        if (searchAll) return@LaunchedEffect
         visibleAlbumArtists = withContext(Dispatchers.Default) {
             if (appliedQuery.isEmpty()) state.albumArtists
             else state.albumArtists.filter {
@@ -293,7 +298,8 @@ fun LibraryScreen(
             }
         }
     }
-    LaunchedEffect(state.genres, genreKeys, appliedQuery) {
+    LaunchedEffect(state.genres, genreKeys, appliedQuery, searchAll) {
+        if (searchAll) return@LaunchedEffect
         visibleGenres = withContext(Dispatchers.Default) {
             if (appliedQuery.isEmpty()) state.genres
             else state.genres.filter { ListSearch.matchesNormalized(appliedQuery, genreKeys[it.name] ?: ListSearch.nameKey(it.name)) }
@@ -396,50 +402,6 @@ fun LibraryScreen(
             }
             return
         }
-        if (seeAllGroup != null) {
-            SeeAllResults(
-                group = seeAllGroup.orEmpty(),
-                results = state.everything,
-                state = state,
-                viewModel = viewModel,
-                onBack = { seeAllGroup = null },
-                onEditTags = onEditTags,
-                onOpenAlbum = { album ->
-                    seeAllGroup = null
-                    detailTitle = album.name
-                    detailTracks = viewModel.tracksInAlbum(album.albumId)
-                },
-                onOpenArtist = { artist ->
-                    seeAllGroup = null
-                    detailTitle = artist.name
-                    detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByArtist(artist.name))
-                    detailGroupedByAlbum = true
-                },
-                onOpenAlbumArtist = { artist ->
-                    seeAllGroup = null
-                    detailTitle = artist.name
-                    detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByAlbumArtist(artist.name))
-                    detailGroupedByAlbum = true
-                    detailFromAlbumArtist = true
-                },
-                onOpenFolder = { folder ->
-                    seeAllGroup = null
-                    folderPath = folder.path
-                },
-                onOpenPlaylist = { playlist ->
-                    seeAllGroup = null
-                    detailTitle = playlist.name
-                    detailTracks = viewModel.tracksByIds(playlist.trackIds)
-                },
-                onOpenAudiobook = { book ->
-                    seeAllGroup = null
-                    detailTitle = book.title
-                    detailTracks = book.chapters
-                    detailAudiobook = book
-                },
-            )
-            return
-        }
         val chrome = LocalBottomChrome.current
         val searchOpen = searchExpanded || listQuery.isNotBlank()
         val line = layout.controlLineHeight(
@@ -453,47 +415,40 @@ fun LibraryScreen(
         ) {
         Box(Modifier.fillMaxSize().nestedScroll(hideKeyboardOnScroll)) {
             Column(Modifier.fillMaxSize()) {
-            if (appliedQuery.isNotEmpty()) {
-                EverythingSection(
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (searchAll && appliedQuery.isNotEmpty()) {
+                AllSearchResults(
                     results = state.everything,
-                    expanded = everythingExpanded,
-                    onToggle = { everythingExpanded = !everythingExpanded },
-                    onSeeAll = { seeAllGroup = it },
-                    onSong = { track -> viewModel.playTracks(listOf(track)) },
-                    onAlbum = { album ->
+                    state = state,
+                    viewModel = viewModel,
+                    onEditTags = onEditTags,
+                    onOpenAlbum = { album ->
                         detailTitle = album.name
                         detailTracks = viewModel.tracksInAlbum(album.albumId)
                     },
-                    onArtist = { artist ->
+                    onOpenArtist = { artist ->
                         detailTitle = artist.name
                         detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByArtist(artist.name))
                         detailGroupedByAlbum = true
                     },
-                    onAlbumArtist = { artist ->
+                    onOpenAlbumArtist = { artist ->
                         detailTitle = artist.name
                         detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByAlbumArtist(artist.name))
                         detailGroupedByAlbum = true
                         detailFromAlbumArtist = true
                     },
-                    onFolder = { folder -> folderPath = folder.path },
-                    onPlaylist = { playlist ->
+                    onOpenFolder = { folder -> folderPath = folder.path },
+                    onOpenPlaylist = { playlist ->
                         detailTitle = playlist.name
                         detailTracks = viewModel.tracksByIds(playlist.trackIds)
                     },
-                    onAudiobook = { book ->
+                    onOpenAudiobook = { book ->
                         detailTitle = book.title
                         detailTracks = book.chapters
                         detailAudiobook = book
                     },
                 )
-                Text(
-                    "In ${selectedTab.label}",
-                    modifier = Modifier.padding(horizontal = layout.screenPadding.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (selectedTab) {
+            } else when (selectedTab) {
                 LibraryTab.SONGS -> FilteredList(appliedQuery, visibleTracks.isEmpty() && state.musicTracks.isNotEmpty()) {
                     TrackList(visibleTracks, state, viewModel, onEditTags)
                 }
@@ -611,10 +566,19 @@ fun LibraryScreen(
                     onSearch = { hideKeyboard() },
                     focusRequester = searchFocus,
                     onFocusChange = { searchFocused = it },
+                    placeholder = if (searchAll) "Search everything" else "Search in this list",
                     modifier = Modifier.weight(1f),
                 )
+                Spacer(Modifier.width(4.dp))
+                SearchScopeSwitch(
+                    searchAll = searchAll,
+                    onSearchAll = { searchAll = it },
+                )
             } else {
-                SearchIconButton(onClick = { searchExpanded = true })
+                SearchIconButton(onClick = {
+                    searchAll = false
+                    searchExpanded = true
+                })
                 if (playerBar != null) {
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.weight(1f)) { playerBar() }
@@ -632,6 +596,7 @@ private fun InListSearchField(
     onSearch: () -> Unit,
     focusRequester: FocusRequester,
     onFocusChange: (Boolean) -> Unit,
+    placeholder: String = "Search in this list",
     modifier: Modifier = Modifier,
 ) {
     val layout = LocalCadenceLayout.current
@@ -642,7 +607,7 @@ private fun InListSearchField(
             .height(layout.inListSearchHeight.dp)
             .padding(horizontal = 8.dp)
             .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.68f)),
+            .background(MaterialTheme.colorScheme.surface),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -671,7 +636,7 @@ private fun InListSearchField(
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) {
                         Text(
-                            "Search in this list",
+                            placeholder,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                             fontSize = if (layout.isCompact) 13.sp else 14.sp,
                             maxLines = 1,
@@ -1821,122 +1786,178 @@ private fun AudiobooksPane(
 }
 
 @Composable
-internal fun EverythingSection(
-    results: app.cadence.player.domain.EverythingResults,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    onSeeAll: (String) -> Unit,
-    onSong: (Track) -> Unit,
-    onAlbum: (app.cadence.player.domain.AlbumGroup) -> Unit,
-    onArtist: (app.cadence.player.domain.ArtistGroup) -> Unit,
-    onAlbumArtist: (app.cadence.player.domain.ArtistGroup) -> Unit = onArtist,
-    onFolder: (app.cadence.player.domain.FolderGroup) -> Unit,
-    onPlaylist: (app.cadence.player.domain.Playlist) -> Unit,
-    onAudiobook: (app.cadence.player.domain.Audiobook) -> Unit,
+internal fun SearchScopeSwitch(
+    searchAll: Boolean,
+    onSearchAll: (Boolean) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            if (expanded) "Everything ▾" else "Everything ▸",
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = layout.screenPadding.dp, vertical = 6.dp),
-            style = MaterialTheme.typography.titleSmall,
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        Modifier
+            .width(layout.searchScopeWidth.dp)
+            .height(layout.inListSearchHeight.dp)
+            .clip(shape)
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f), shape)
+            .background(MaterialTheme.colorScheme.surface),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SearchScopeChip(
+            label = "List",
+            description = "Search this list",
+            selected = !searchAll,
+            onClick = { onSearchAll(false) },
+            modifier = Modifier.weight(1f),
         )
-        if (!expanded) return
-        Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-            if (results.isEmpty()) {
-                Text(
-                    "No matches in the library",
-                    modifier = Modifier.padding(horizontal = layout.screenPadding.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            if (results.songs.isNotEmpty()) EverythingGroup("Songs", { onSeeAll("songs") }) {
-                results.previewSongs().forEach { track ->
-                    Text(track.title, Modifier.fillMaxWidth().clickable { onSong(track) }.padding(horizontal = layout.screenPadding.dp, vertical = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            if (results.albums.isNotEmpty()) EverythingGroup("Albums", { onSeeAll("albums") }) {
-                results.previewAlbums().forEach { album ->
-                    Text(album.name, Modifier.fillMaxWidth().clickable { onAlbum(album) }.padding(horizontal = layout.screenPadding.dp, vertical = 3.dp), maxLines = 1)
-                }
-            }
-            if (results.artists.isNotEmpty()) EverythingGroup("Artists", { onSeeAll("artists") }) {
-                results.previewArtists().forEach { artist ->
-                    Text(artist.name, Modifier.fillMaxWidth().clickable { onArtist(artist) }.padding(horizontal = layout.screenPadding.dp, vertical = 3.dp), maxLines = 1)
-                }
-            }
-            if (results.albumArtists.isNotEmpty()) EverythingGroup("Album artists", { onSeeAll("albumArtists") }) {
-                results.previewAlbumArtists().forEach { artist ->
-                    Text(artist.name, Modifier.fillMaxWidth().clickable { onAlbumArtist(artist) }.padding(horizontal = layout.screenPadding.dp, vertical = 3.dp), maxLines = 1)
-                }
-            }
-            if (results.folders.isNotEmpty()) EverythingGroup("Folders", { onSeeAll("folders") }) {
-                results.previewFolders().forEach { folder ->
-                    Text(folder.name, Modifier.fillMaxWidth().clickable { onFolder(folder) }.padding(horizontal = layout.screenPadding.dp, vertical = 3.dp), maxLines = 1)
-                }
-            }
-            if (results.playlists.isNotEmpty()) EverythingGroup("Playlists", { onSeeAll("playlists") }) {
-                results.previewPlaylists().forEach { playlist ->
-                    Text(playlist.name, Modifier.fillMaxWidth().clickable { onPlaylist(playlist) }.padding(horizontal = layout.screenPadding.dp, vertical = 3.dp), maxLines = 1)
-                }
-            }
-            if (results.audiobooks.isNotEmpty()) EverythingGroup("Audiobooks", { onSeeAll("audiobooks") }) {
-                results.previewAudiobooks().forEach { book ->
-                    Text(book.title, Modifier.fillMaxWidth().clickable { onAudiobook(book) }.padding(horizontal = layout.screenPadding.dp, vertical = 3.dp), maxLines = 1)
-                }
-            }
-        }
+        SearchScopeChip(
+            label = "All",
+            description = "Search everything",
+            selected = searchAll,
+            onClick = { onSearchAll(true) },
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
 @Composable
-private fun EverythingGroup(title: String, onSeeAll: () -> Unit, content: @Composable () -> Unit) {
+private fun SearchScopeChip(
+    label: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val layout = LocalCadenceLayout.current
-    Row(Modifier.fillMaxWidth().padding(horizontal = layout.screenPadding.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-        TextButton(onClick = onSeeAll) { Text("See all") }
+    Box(
+        modifier
+            .fillMaxHeight()
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            fontSize = if (layout.isCompact) 12.sp else 13.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
     }
-    content()
 }
 
 @Composable
-internal fun SeeAllResults(
-    group: String,
+internal fun AllSearchResults(
     results: app.cadence.player.domain.EverythingResults,
     state: LibraryUiState,
     viewModel: MainViewModel,
-    onBack: () -> Unit,
     onEditTags: (List<Track>) -> Unit,
-    onOpenAlbum: (app.cadence.player.domain.AlbumGroup) -> Unit = { viewModel.playTracks(viewModel.tracksInAlbum(it.albumId)) },
-    onOpenArtist: (app.cadence.player.domain.ArtistGroup) -> Unit = { viewModel.playTracks(viewModel.tracksByArtist(it.name)) },
-    onOpenAlbumArtist: (app.cadence.player.domain.ArtistGroup) -> Unit = { viewModel.playTracks(viewModel.tracksByAlbumArtist(it.name)) },
-    onOpenFolder: (app.cadence.player.domain.FolderGroup) -> Unit = { viewModel.playTracks(viewModel.tracksInFolder(it.path)) },
-    onOpenPlaylist: (app.cadence.player.domain.Playlist) -> Unit = { viewModel.playTracks(viewModel.tracksByIds(it.trackIds)) },
-    onOpenAudiobook: (app.cadence.player.domain.Audiobook) -> Unit = { viewModel.playAudiobook(it, resume = true) },
+    onOpenAlbum: (app.cadence.player.domain.AlbumGroup) -> Unit,
+    onOpenArtist: (app.cadence.player.domain.ArtistGroup) -> Unit,
+    onOpenAlbumArtist: (app.cadence.player.domain.ArtistGroup) -> Unit,
+    onOpenFolder: (app.cadence.player.domain.FolderGroup) -> Unit,
+    onOpenPlaylist: (app.cadence.player.domain.Playlist) -> Unit,
+    onOpenAudiobook: (app.cadence.player.domain.Audiobook) -> Unit,
 ) {
-    BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize()) {
-        TextButton(onClick = onBack) { Text("Back") }
-        when (group) {
-            "songs" -> TrackList(results.songs, state, viewModel, onEditTags)
-            "albums" -> LazyColumn { items(results.albums, key = { it.albumId }) { album ->
-                Text(album.name, Modifier.fillMaxWidth().clickable { onOpenAlbum(album) }.padding(12.dp))
-            } }
-            "artists" -> LazyColumn { items(results.artists, key = { it.name }) { artist ->
-                Text(artist.name, Modifier.fillMaxWidth().clickable { onOpenArtist(artist) }.padding(12.dp))
-            } }
-            "albumArtists" -> LazyColumn { items(results.albumArtists, key = { it.name }) { artist ->
-                Text(artist.name, Modifier.fillMaxWidth().clickable { onOpenAlbumArtist(artist) }.padding(12.dp))
-            } }
-            "folders" -> LazyColumn { items(results.folders, key = { it.path }) { folder ->
-                Text(folder.name, Modifier.fillMaxWidth().clickable { onOpenFolder(folder) }.padding(12.dp))
-            } }
-            "playlists" -> LazyColumn { items(results.playlists, key = { it.id }) { playlist ->
-                Text(playlist.name, Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }.padding(12.dp))
-            } }
-            else -> LazyColumn { items(results.audiobooks, key = { it.id }) { book ->
-                Text(book.title, Modifier.fillMaxWidth().clickable { onOpenAudiobook(book) }.padding(12.dp))
-            } }
+    val layout = LocalCadenceLayout.current
+    if (results.isEmpty()) {
+        EmptyLibraryMessage("No matches")
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
+        if (results.songs.isNotEmpty()) {
+            item(key = "header-songs") { AllSearchHeader("Songs") }
+            itemsIndexed(results.songs, key = { _, track -> "song-${track.id}" }, contentType = { _, _ -> "track" }) { index, track ->
+                TrackRow(
+                    track = track,
+                    selected = track.id in state.selectedIds,
+                    selectionMode = state.selectionMode,
+                    favorite = track.id in state.favorites,
+                    queues = state.queues,
+                    onClick = { viewModel.playTracks(results.songs, index) },
+                    onLongClick = { viewModel.enterSelection(track.id) },
+                    onPlayNext = { viewModel.playNext(listOf(track)) },
+                    onAddToQueue = { viewModel.addToQueue(listOf(track)) },
+                    onSendToQueue = { viewModel.sendToQueue(it, listOf(track)) },
+                    onFavorite = { viewModel.toggleFavorite(track.id) },
+                    onEditTags = { onEditTags(listOf(track)) },
+                )
+            }
+        }
+        if (results.albums.isNotEmpty()) {
+            item(key = "header-albums") { AllSearchHeader("Albums") }
+            items(results.albums, key = { "album-${it.albumId}" }) { album ->
+                Text(
+                    album.name,
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenAlbum(album) }.padding(horizontal = layout.screenPadding.dp, vertical = 8.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (results.artists.isNotEmpty()) {
+            item(key = "header-artists") { AllSearchHeader("Artists") }
+            items(results.artists, key = { "artist-${it.name}" }) { artist ->
+                Text(
+                    artist.name,
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenArtist(artist) }.padding(horizontal = layout.screenPadding.dp, vertical = 8.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (results.albumArtists.isNotEmpty()) {
+            item(key = "header-album-artists") { AllSearchHeader("Album artists") }
+            items(results.albumArtists, key = { "album-artist-${it.name}" }) { artist ->
+                Text(
+                    artist.name,
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenAlbumArtist(artist) }.padding(horizontal = layout.screenPadding.dp, vertical = 8.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (results.folders.isNotEmpty()) {
+            item(key = "header-folders") { AllSearchHeader("Folders") }
+            items(results.folders, key = { "folder-${it.path}" }) { folder ->
+                Text(
+                    folder.name,
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenFolder(folder) }.padding(horizontal = layout.screenPadding.dp, vertical = 8.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (results.playlists.isNotEmpty()) {
+            item(key = "header-playlists") { AllSearchHeader("Playlists") }
+            items(results.playlists, key = { "playlist-${it.id}" }) { playlist ->
+                Text(
+                    playlist.name,
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenPlaylist(playlist) }.padding(horizontal = layout.screenPadding.dp, vertical = 8.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (results.audiobooks.isNotEmpty()) {
+            item(key = "header-audiobooks") { AllSearchHeader("Audiobooks") }
+            items(results.audiobooks, key = { "book-${it.id}" }) { book ->
+                Text(
+                    book.title,
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenAudiobook(book) }.padding(horizontal = layout.screenPadding.dp, vertical = 8.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun AllSearchHeader(title: String) {
+    val layout = LocalCadenceLayout.current
+    Text(
+        title,
+        modifier = Modifier.padding(horizontal = layout.screenPadding.dp, vertical = 6.dp),
+        style = MaterialTheme.typography.titleSmall,
+    )
 }

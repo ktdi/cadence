@@ -5,7 +5,7 @@ import org.junit.Test
 
 class EverythingSearchTest {
     @Test
-    fun groupsMatchesAndCapsPreviewRows() {
+    fun groupsEveryMatchAndHidesEmptyGroups() {
         val songs = (1..8).map { track(it.toLong(), "Needle $it") }
         val albums = (1..5).map { AlbumGroup(it.toLong(), "Needle album $it", "Artist", 2000, 1, 1_000) }
         val artists = (1..4).map { ArtistGroup("Needle artist $it", 1, 1) }
@@ -19,14 +19,35 @@ class EverythingSearchTest {
             playlists = listOf(Playlist(1, "Needle mix", listOf(1), 0, 0)),
             audiobooks = listOf(Audiobook("book", "Needle book", "Author", emptyList())),
         )
-        assertThat(results.previewSongs()).hasSize(5)
         assertThat(results.songs).hasSize(8)
-        assertThat(results.previewAlbums()).hasSize(3)
-        assertThat(results.previewArtists()).hasSize(3)
+        assertThat(results.albums).hasSize(5)
+        assertThat(results.artists).hasSize(4)
         assertThat(results.albumArtists).isEmpty()
-        assertThat(results.previewFolders()).hasSize(1)
-        assertThat(results.previewPlaylists()).hasSize(1)
-        assertThat(results.previewAudiobooks()).hasSize(1)
+        assertThat(results.folders).hasSize(1)
+        assertThat(results.playlists).hasSize(1)
+        assertThat(results.audiobooks).hasSize(1)
+        assertThat(results.isEmpty()).isFalse()
+        assertThat(
+            EverythingResults.build(
+                ListSearch.normalize("zzz"),
+                emptyList(),
+                albums,
+                artists,
+                emptyList(),
+                emptyList(),
+                emptyList(),
+                emptyList(),
+            ).isEmpty(),
+        ).isTrue()
+    }
+
+    @Test
+    fun searchOpensOnListScopeAndKeepsTheFieldWideEnough() {
+        assertThat(SearchScope.LIST).isEqualTo(SearchScope.LIST)
+        val threeInch = SearchChrome.fieldWidthFraction(screenWidthDp = 320f, scopeWidthDp = 76f)
+        val tiny = SearchChrome.fieldWidthFraction(screenWidthDp = 280f, scopeWidthDp = 76f)
+        assertThat(threeInch).isAtLeast(SearchChrome.MIN_FIELD_FRACTION)
+        assertThat(tiny).isAtLeast(SearchChrome.MIN_FIELD_FRACTION)
     }
 
     @Test

@@ -160,6 +160,13 @@ data class CadenceLayoutMetrics(
             DensityTier.REGULAR -> 40f
         }
 
+    val searchScopeWidth: Float
+        get() = when (density) {
+            DensityTier.EXTRA_COMPACT -> 76f
+            DensityTier.COMPACT -> 84f
+            DensityTier.REGULAR -> 96f
+        }
+
     val navBarHeight: Float
         get() = when (density) {
             DensityTier.EXTRA_COMPACT -> 52f

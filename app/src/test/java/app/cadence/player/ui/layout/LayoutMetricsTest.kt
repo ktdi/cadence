@@ -103,6 +103,10 @@ class LayoutMetricsTest {
             .isEqualTo(compact.searchIconSize)
         assertThat(compact.controlLineHeight(hasPlayer = true, hasSearch = true, searchExpanded = true))
             .isEqualTo(maxOf(compact.miniPlayerBarHeight, compact.inListSearchHeight))
+        val threeInch = CadenceLayout.metrics(320f, 480f)
+        assertThat(
+            app.cadence.player.domain.SearchChrome.fieldWidthFraction(320f, threeInch.searchScopeWidth),
+        ).isAtLeast(app.cadence.player.domain.SearchChrome.MIN_FIELD_FRACTION)
     }
 
     @Test

@@ -9,22 +9,11 @@ data class EverythingResults(
     val playlists: List<Playlist> = emptyList(),
     val audiobooks: List<Audiobook> = emptyList(),
 ) {
-    fun previewSongs(): List<Track> = songs.take(SONG_LIMIT)
-    fun previewAlbums(): List<AlbumGroup> = albums.take(GROUP_LIMIT)
-    fun previewArtists(): List<ArtistGroup> = artists.take(GROUP_LIMIT)
-    fun previewAlbumArtists(): List<ArtistGroup> = albumArtists.take(GROUP_LIMIT)
-    fun previewFolders(): List<FolderGroup> = folders.take(GROUP_LIMIT)
-    fun previewPlaylists(): List<Playlist> = playlists.take(GROUP_LIMIT)
-    fun previewAudiobooks(): List<Audiobook> = audiobooks.take(GROUP_LIMIT)
-
     fun isEmpty(): Boolean =
         songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && albumArtists.isEmpty() &&
             folders.isEmpty() && playlists.isEmpty() && audiobooks.isEmpty()
 
     companion object {
-        const val SONG_LIMIT = 5
-        const val GROUP_LIMIT = 3
-
         fun build(
             normalizedQuery: String,
             songs: List<Track>,
