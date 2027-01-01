@@ -19,8 +19,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LyricsOffsetEntity::class,
         MetaEntity::class,
         TrackEntity::class,
+        AudiobookProgressEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class CadenceDatabase : RoomDatabase() {
@@ -32,6 +33,7 @@ abstract class CadenceDatabase : RoomDatabase() {
     abstract fun lyricsOffsetDao(): LyricsOffsetDao
     abstract fun metaDao(): MetaDao
     abstract fun trackDao(): TrackDao
+    abstract fun audiobookProgressDao(): AudiobookProgressDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -67,9 +69,24 @@ abstract class CadenceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS audiobook_progress (
+                        bookId TEXT NOT NULL PRIMARY KEY,
+                        trackId INTEGER NOT NULL,
+                        positionMs INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun create(context: Context): CadenceDatabase =
             Room.databaseBuilder(context, CadenceDatabase::class.java, "cadence.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .fallbackToDestructiveMigration()
                 .build()
     }

@@ -4,6 +4,14 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+@Entity(tableName = "audiobook_progress")
+data class AudiobookProgressEntity(
+    @PrimaryKey val bookId: String,
+    val trackId: Long,
+    val positionMs: Long,
+    val updatedAt: Long,
+)
+
 @Entity(tableName = "queues")
 data class QueueEntity(
     @PrimaryKey val id: Long,

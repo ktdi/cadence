@@ -6,18 +6,19 @@ import org.junit.Test
 class NavReorderTest {
     @Test
     fun visibleReorderMovesOnlyVisibleTabsAndKeepsHiddenSlots() {
-        val layout = LibraryTabLayout()
+        val layout = LibraryTabLayout(hidden = emptySet())
             .setVisible(LibraryTab.FOLDERS, false)
             .reorderVisible(from = 2, to = 0)
         assertThat(layout.visibleTabs()).containsExactly(
+            LibraryTab.ALBUMS,
             LibraryTab.ARTISTS,
             LibraryTab.SONGS,
-            LibraryTab.ALBUMS,
             LibraryTab.ALBUM_ARTISTS,
             LibraryTab.GENRES,
             LibraryTab.PLAYLISTS,
+            LibraryTab.AUDIOBOOKS,
         ).inOrder()
-        assertThat(layout.order[1]).isEqualTo(LibraryTab.FOLDERS)
+        assertThat(layout.order.first()).isEqualTo(LibraryTab.FOLDERS)
         assertThat(layout.hidden).containsExactly(LibraryTab.FOLDERS)
     }
 
@@ -35,16 +36,16 @@ class NavReorderTest {
         assertThat(DestinationOrder.fromStored("").order).isEqualTo(Destination.DEFAULT_ORDER)
         assertThat(DestinationOrder.fromStored("SETTINGS,NOPE,LIBRARY").order).containsExactly(
             Destination.SETTINGS,
-            Destination.LIBRARY,
             Destination.SEARCH,
             Destination.QUEUES,
         ).inOrder()
+        assertThat(DestinationOrder.fromStored("SETTINGS,NOPE,LIBRARY").order).doesNotContain(Destination.LIBRARY)
         assertThat(DestinationOrder.fromBackup(null).order).isEqualTo(Destination.DEFAULT_ORDER)
     }
 
     @Test
     fun destinationReorderPersistsThroughTheCodec() {
-        val moved = DestinationOrder().reorder(from = 3, to = 0)
+        val moved = DestinationOrder().reorder(from = 1, to = 0)
         assertThat(moved.order.first()).isEqualTo(Destination.SETTINGS)
         val restored = DestinationOrder.fromStored(DestinationOrderCodec.encode(moved))
         assertThat(restored).isEqualTo(moved)
@@ -52,17 +53,19 @@ class NavReorderTest {
     }
 
     @Test
-    fun searchAndQueuesCanHideButLibraryAndSettingsStayVisible() {
+    fun searchAndQueuesCanHideButSettingsStaysVisible() {
         val hidden = DestinationOrder()
             .setVisible(Destination.SEARCH, false)
             .setVisible(Destination.QUEUES, false)
             .setVisible(Destination.LIBRARY, false)
             .setVisible(Destination.SETTINGS, false)
-        assertThat(hidden.visible()).containsExactly(
-            Destination.LIBRARY,
+        assertThat(hidden.visible()).containsExactly(Destination.SETTINGS)
+        assertThat(hidden.order).doesNotContain(Destination.LIBRARY)
+        assertThat(DestinationOrder.fromStored(null, null).visible()).containsExactly(
+            Destination.SEARCH,
             Destination.SETTINGS,
         ).inOrder()
-        assertThat(DestinationOrder.fromStored(null, null).visible()).isEqualTo(Destination.DEFAULT_ORDER)
+        assertThat(DestinationOrder().visible()).containsExactly(Destination.SEARCH, Destination.SETTINGS).inOrder()
         val restored = DestinationOrder.fromStored(
             DestinationOrderCodec.encode(hidden),
             DestinationOrderCodec.encodeHidden(hidden.hidden),

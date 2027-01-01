@@ -19,7 +19,7 @@ class QueueRepository(private val db: CadenceDatabase) {
     private val engine = QueueEngine(idGenerator = { System.currentTimeMillis() + (idBump++) })
     private var idBump = 0
     private val loaded = CompletableDeferred<Unit>()
-    private val _queues = MutableStateFlow(engine.allQueues)
+    private val _queues = MutableStateFlow(engine.userQueues())
     val queues: StateFlow<List<QueueSnapshot>> = _queues.asStateFlow()
     private val _active = MutableStateFlow(engine.active())
     val active: StateFlow<QueueSnapshot> = _active.asStateFlow()
@@ -123,7 +123,7 @@ class QueueRepository(private val db: CadenceDatabase) {
     }
 
     private fun publishLocked() {
-        _queues.value = engine.allQueues
+        _queues.value = engine.userQueues()
         _active.value = engine.active()
     }
 

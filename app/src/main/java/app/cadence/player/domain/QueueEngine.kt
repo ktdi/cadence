@@ -27,18 +27,29 @@ class QueueEngine(
         queues.firstOrNull { it.id == id } ?: error("Unknown queue $id")
 
     fun createQueue(name: String): QueueSnapshot {
-        check(queues.size < maxQueues) { "Cadence supports up to $maxQueues queues" }
+        check(userQueueCount() < maxQueues) { "Cadence supports up to $maxQueues queues" }
         val snapshot = newQueue(name.ifBlank { "Queue ${queues.size + 1}" })
         queues += snapshot
         return snapshot
     }
+
+    fun ensureAudiobookQueue(): QueueSnapshot {
+        queues.firstOrNull { it.name == AudiobookCatalog.QUEUE_NAME }?.let { return it }
+        val snapshot = newQueue(AudiobookCatalog.QUEUE_NAME)
+        queues += snapshot
+        return snapshot
+    }
+
+    fun userQueues(): List<QueueSnapshot> = queues.filter { it.name != AudiobookCatalog.QUEUE_NAME }
+
+    private fun userQueueCount(): Int = queues.count { it.name != AudiobookCatalog.QUEUE_NAME }
 
     fun renameQueue(id: Long, name: String) {
         update(id) { it.copy(name = name.ifBlank { it.name }) }
     }
 
     fun duplicateQueue(id: Long): QueueSnapshot {
-        check(queues.size < maxQueues) { "Cadence supports up to $maxQueues queues" }
+        check(userQueueCount() < maxQueues) { "Cadence supports up to $maxQueues queues" }
         val source = queue(id)
         val copy = source.copy(
             id = idGenerator(),
@@ -70,7 +81,8 @@ class QueueEngine(
     }
 
     fun deleteQueue(id: Long) {
-        check(queues.size > 1) { "At least one queue must remain" }
+        check(queue(id).name != AudiobookCatalog.QUEUE_NAME) { "The Audiobook queue stays available" }
+        check(userQueueCount() > 1) { "At least one queue must remain" }
         val index = queues.indexOfFirst { it.id == id }
         require(index >= 0) { "Unknown queue $id" }
         queues.removeAt(index)
@@ -224,7 +236,10 @@ class QueueEngine(
     fun restore(snapshots: List<QueueSnapshot>, activeId: Long) {
         require(snapshots.isNotEmpty()) { "Backup must contain at least one queue" }
         queues.clear()
-        queues += snapshots.sortedBy { it.sortOrder }.take(maxQueues)
+        val ordered = snapshots.sortedBy { it.sortOrder }
+        val audiobook = ordered.filter { it.name == AudiobookCatalog.QUEUE_NAME }
+        val users = ordered.filter { it.name != AudiobookCatalog.QUEUE_NAME }.take(maxQueues)
+        queues += users + audiobook
         activeQueueId = queues.firstOrNull { it.id == activeId }?.id ?: queues.first().id
     }
 

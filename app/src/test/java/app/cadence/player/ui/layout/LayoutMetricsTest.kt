@@ -95,8 +95,8 @@ class LayoutMetricsTest {
         assertThat(regular.libraryTabRowHeight).isLessThan(48f)
         assertThat(compact.floatingNavButtonSize).isAtLeast(40f)
         assertThat(regular.floatingNavButtonSize).isAtMost(48f)
-        assertThat(compact.searchIconSize).isAtLeast(40f)
-        assertThat(regular.searchIconSize).isAtMost(44f)
+        assertThat(compact.searchIconSize).isAtLeast(44f)
+        assertThat(regular.searchIconSize).isAtMost(48f)
         assertThat(compact.controlLineHeight(hasPlayer = true, hasSearch = true))
             .isEqualTo(compact.miniPlayerBarHeight)
         assertThat(compact.controlLineHeight(hasPlayer = false, hasSearch = true))
@@ -111,20 +111,21 @@ class LayoutMetricsTest {
         val fourInch = CadenceLayout.metrics(360f, 640f)
         val landscape = CadenceLayout.metrics(640f, 360f)
         listOf(threeInch, fourInch, landscape).forEach { metrics ->
-            assertThat(metrics.floatingNavButtonSize).isAtLeast(40f)
+            assertThat(metrics.floatingNavButtonSize).isAtLeast(44f)
             assertThat(metrics.floatingNavButtonSize).isAtMost(48f)
-            assertThat(metrics.floatingNavGlyphSize).isAtLeast(20f)
-            assertThat(metrics.floatingNavGlyphSize).isAtMost(22f)
+            assertThat(metrics.floatingNavGlyphSize).isAtLeast(24f)
+            assertThat(metrics.floatingNavGlyphSize).isAtMost(26f)
+            assertThat(metrics.searchIconSize).isAtLeast(44f)
+            assertThat(metrics.miniPlayerGlyphSize).isAtLeast(24f)
+            assertThat(metrics.miniPlayerTransportSize).isAtLeast(44f)
             assertThat(metrics.floatingNavColumnHeight).isEqualTo(
                 metrics.floatingNavButtonSize * 4f + metrics.floatingNavSpacing * 3f,
             )
             assertThat(metrics.floatingNavListClearance).isGreaterThan(0f)
         }
         assertThat(landscape.floatingNavColumnHeight).isLessThan(landscape.heightDp)
-        assertThat(threeInch.libraryTabsOnBottom(280f, tabCount = 7)).isLessThan(7)
-        assertThat(landscape.libraryTabsOnBottom(640f, tabCount = 7)).isEqualTo(7)
-        assertThat(threeInch.libraryTabsOnBottom(280f, tabCount = 7) + 4)
-            .isAtMost(threeInch.bottomIconCapacity(280f) + 1)
+        assertThat(threeInch.bottomIconCapacity(280f)).isLessThan(7 + 4)
+        assertThat(landscape.bottomIconCapacity(640f)).isAtLeast(7)
     }
 
     @Test

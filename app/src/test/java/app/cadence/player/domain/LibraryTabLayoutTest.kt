@@ -5,18 +5,21 @@ import org.junit.Test
 
 class LibraryTabLayoutTest {
     @Test
-    fun defaultLayoutShowsEveryTabInOriginalOrder() {
+    fun defaultLayoutShowsFoldersAndArtistsFirst() {
         val layout = LibraryTabLayout()
         assertThat(layout.visibleTabs()).containsExactly(
-            LibraryTab.SONGS,
             LibraryTab.FOLDERS,
-            LibraryTab.ALBUMS,
             LibraryTab.ARTISTS,
+        ).inOrder()
+        assertThat(layout.hidden).containsExactly(
+            LibraryTab.SONGS,
+            LibraryTab.ALBUMS,
             LibraryTab.ALBUM_ARTISTS,
             LibraryTab.GENRES,
             LibraryTab.PLAYLISTS,
-        ).inOrder()
-        assertThat(layout.hidden).isEmpty()
+            LibraryTab.AUDIOBOOKS,
+        )
+        assertThat(layout.order.take(2)).containsExactly(LibraryTab.FOLDERS, LibraryTab.ARTISTS).inOrder()
     }
 
     @Test
@@ -31,9 +34,10 @@ class LibraryTabLayoutTest {
             LibraryTab.SONGS,
             LibraryTab.GENRES,
             LibraryTab.FOLDERS,
-            LibraryTab.ALBUMS,
             LibraryTab.ARTISTS,
+            LibraryTab.ALBUMS,
             LibraryTab.ALBUM_ARTISTS,
+            LibraryTab.AUDIOBOOKS,
         ).inOrder()
         assertThat(layout.hidden).containsExactly(LibraryTab.GENRES)
         assertThat(layout.visibleTabs()).doesNotContain(LibraryTab.GENRES)
@@ -41,24 +45,26 @@ class LibraryTabLayoutTest {
 
     @Test
     fun hidingOneOrManyTabsKeepsTheRestVisible() {
-        val hiddenOne = LibraryTabLayout().setVisible(LibraryTab.GENRES, false)
+        val shown = LibraryTabLayout(hidden = emptySet())
+        val hiddenOne = shown.setVisible(LibraryTab.GENRES, false)
         assertThat(hiddenOne.visibleTabs()).doesNotContain(LibraryTab.GENRES)
-        assertThat(hiddenOne.visibleTabs()).hasSize(6)
+        assertThat(hiddenOne.visibleTabs()).hasSize(7)
 
         val hiddenMany = hiddenOne
             .setVisible(LibraryTab.FOLDERS, false)
             .setVisible(LibraryTab.ALBUM_ARTISTS, false)
             .setVisible(LibraryTab.PLAYLISTS, false)
         assertThat(hiddenMany.visibleTabs()).containsExactly(
+            LibraryTab.ARTISTS,
             LibraryTab.SONGS,
             LibraryTab.ALBUMS,
-            LibraryTab.ARTISTS,
+            LibraryTab.AUDIOBOOKS,
         ).inOrder()
     }
 
     @Test
     fun cannotHideTheLastRemainingVisibleTab() {
-        var layout = LibraryTabLayout()
+        var layout = LibraryTabLayout(hidden = emptySet())
         LibraryTab.entries.filter { it != LibraryTab.ALBUMS }.forEach { tab ->
             layout = layout.setVisible(tab, false)
         }
@@ -83,41 +89,38 @@ class LibraryTabLayoutTest {
     @Test
     fun activeTabFallsBackToFirstVisibleWhenCurrentTabIsHidden() {
         val layout = LibraryTabLayout()
-            .move(LibraryTab.PLAYLISTS, -6)
-            .setVisible(LibraryTab.SONGS, false)
-            .setVisible(LibraryTab.PLAYLISTS, false)
-
         assertThat(layout.resolveActive(LibraryTab.SONGS)).isEqualTo(LibraryTab.FOLDERS)
         assertThat(layout.resolveActive(LibraryTab.PLAYLISTS)).isEqualTo(LibraryTab.FOLDERS)
-        assertThat(layout.resolveActive(LibraryTab.ALBUMS)).isEqualTo(LibraryTab.ALBUMS)
+        assertThat(layout.resolveActive(LibraryTab.ARTISTS)).isEqualTo(LibraryTab.ARTISTS)
         assertThat(layout.resolveActive(null)).isEqualTo(LibraryTab.FOLDERS)
     }
 
     @Test
     fun moveUpAndDownReordersTabsAndStopsAtTheEnds() {
         val moved = LibraryTabLayout()
-            .moveDown(LibraryTab.SONGS)
+            .moveDown(LibraryTab.FOLDERS)
             .moveUp(LibraryTab.PLAYLISTS)
-        assertThat(moved.order.take(2)).containsExactly(LibraryTab.FOLDERS, LibraryTab.SONGS).inOrder()
-        assertThat(moved.order.takeLast(2)).containsExactly(LibraryTab.PLAYLISTS, LibraryTab.GENRES).inOrder()
+        assertThat(moved.order.take(2)).containsExactly(LibraryTab.ARTISTS, LibraryTab.FOLDERS).inOrder()
+        assertThat(moved.order.takeLast(2)).containsExactly(LibraryTab.GENRES, LibraryTab.AUDIOBOOKS).inOrder()
 
-        val atStart = moved.moveUp(LibraryTab.FOLDERS)
-        assertThat(atStart.order.first()).isEqualTo(LibraryTab.FOLDERS)
-        val atEnd = moved.moveDown(LibraryTab.GENRES)
-        assertThat(atEnd.order.last()).isEqualTo(LibraryTab.GENRES)
+        val atStart = moved.moveUp(LibraryTab.ARTISTS)
+        assertThat(atStart.order.first()).isEqualTo(LibraryTab.ARTISTS)
+        val atEnd = moved.moveDown(LibraryTab.AUDIOBOOKS)
+        assertThat(atEnd.order.last()).isEqualTo(LibraryTab.AUDIOBOOKS)
     }
 
     @Test
     fun resetRestoresDefaultOrderAndVisibility() {
         val custom = LibraryTabLayout()
             .setVisible(LibraryTab.FOLDERS, false)
-            .moveDown(LibraryTab.SONGS)
+            .moveDown(LibraryTab.ARTISTS)
         assertThat(custom.reset()).isEqualTo(LibraryTabLayout())
     }
 
     @Test
     fun storedPreferencesRoundTripAndIgnoreBlankValues() {
         val custom = LibraryTabLayout()
+            .setVisible(LibraryTab.SONGS, true)
             .move(LibraryTab.PLAYLISTS, -3)
             .setVisible(LibraryTab.GENRES, false)
             .setVisible(LibraryTab.FOLDERS, false)
@@ -128,11 +131,18 @@ class LibraryTabLayoutTest {
         assertThat(restored).isEqualTo(custom.normalized())
         assertThat(LibraryTabLayout.fromStored(null, null)).isEqualTo(LibraryTabLayout())
         assertThat(LibraryTabLayout.fromStored("", "")).isEqualTo(LibraryTabLayout())
+        val explicitAllVisible = LibraryTabLayout.fromStored(
+            LibraryTabCodec.encodeOrder(LibraryTab.DEFAULT_ORDER),
+            "",
+            blankHiddenUsesDefault = false,
+        )
+        assertThat(explicitAllVisible.hidden).isEmpty()
     }
 
     @Test
     fun backupRestoreKeepsCustomTabsAndAcceptsOlderBackupsWithoutThoseFields() {
         val custom = LibraryTabLayout()
+            .setVisible(LibraryTab.SONGS, true)
             .moveUp(LibraryTab.GENRES)
             .setVisible(LibraryTab.ARTISTS, false)
         val restored = LibraryTabLayout.fromBackup(
@@ -151,7 +161,7 @@ class LibraryTabLayoutTest {
         assertThat(unknownAndPartial.order.first()).isEqualTo(LibraryTab.PLAYLISTS)
         assertThat(unknownAndPartial.order[1]).isEqualTo(LibraryTab.SONGS)
         assertThat(unknownAndPartial.hidden).containsExactly(LibraryTab.FOLDERS)
-        assertThat(unknownAndPartial.visibleTabs()).hasSize(6)
+        assertThat(unknownAndPartial.visibleTabs()).hasSize(7)
     }
 
     @Test
@@ -160,6 +170,6 @@ class LibraryTabLayoutTest {
             orderNames = LibraryTab.DEFAULT_ORDER.map { it.name },
             hiddenNames = LibraryTab.DEFAULT_ORDER.map { it.name },
         )
-        assertThat(restored.visibleTabs()).containsExactly(LibraryTab.SONGS)
+        assertThat(restored.visibleTabs()).containsExactly(LibraryTab.FOLDERS)
     }
 }
