@@ -280,7 +280,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     WidgetState.artist = artist
                     WidgetState.playing = now.isPlaying
                 }
-                delay(if (now.isPlaying) 400 else 1_000)
+                delay(if (now.isPlaying) 250 else 1_000)
             }
         }
         viewModelScope.launch {

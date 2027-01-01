@@ -11,6 +11,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
+import androidx.media3.extractor.ts.AdtsExtractor
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -63,7 +68,17 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this)
+        // Index seeking is used only when an MP3 has no Xing/VBRI table, so the
+        // first seek in a huge VBR file can scan once and then land accurately.
+        // Constant-bitrate seeking stays enabled as a fallback, not forced always.
+        val extractors = DefaultExtractorsFactory()
+            .setMp3ExtractorFlags(
+                Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING or Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING,
+            )
+            .setConstantBitrateSeekingEnabled(true)
+            .setAdtsExtractorFlags(AdtsExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
+        player = ExoPlayer.Builder(this, DefaultMediaSourceFactory(this, extractors))
+            .setSeekParameters(SeekParameters.EXACT)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -74,6 +89,7 @@ class PlaybackService : MediaLibraryService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        player.setSeekParameters(SeekParameters.EXACT)
         player.addListener(playerListener)
         sleepTimer = SleepTimer(
             scope = scope,

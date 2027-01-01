@@ -100,7 +100,11 @@ class PlaybackConnection(private val context: Context) {
         if (player.currentPosition > 3000) player.seekTo(0) else player.seekToPrevious()
     }
 
-    fun seekTo(positionMs: Long) = controller?.seekTo(positionMs)
+    fun seekTo(positionMs: Long) {
+        val player = controller ?: return
+        player.seekTo(positionMs)
+        _positionMs.value = positionMs.coerceAtLeast(0L)
+    }
     fun seekToIndex(index: Int) {
         controller?.seekTo(index, 0L)
         controller?.play()

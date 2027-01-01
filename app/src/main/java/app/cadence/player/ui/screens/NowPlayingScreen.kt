@@ -1,7 +1,11 @@
 package app.cadence.player.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,31 +32,45 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PlayArrow
 import app.cadence.player.ui.icons.CadenceIcons
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import android.os.SystemClock
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import app.cadence.player.domain.RepeatMode
+import app.cadence.player.domain.SeekTime
+import app.cadence.player.domain.SeekUiState
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
@@ -79,7 +97,6 @@ fun NowPlayingScreen(
     var showSpeed by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
     val now = state.nowPlaying
-    val positionMs by viewModel.positionMs.collectAsStateWithLifecycle()
     val favorite = track?.id in state.favorites
     val layout = LocalCadenceLayout.current
     Box(
@@ -165,16 +182,11 @@ fun NowPlayingScreen(
                     TrackMeta(now.title, now.artist, now.album, compact = metrics.isCompact, centered = true)
                 }
                 Spacer(Modifier.height(if (metrics.isCompact) 8.dp else 16.dp))
-                val duration = now.durationMs.coerceAtLeast(1L).toFloat()
-                Slider(
-                    value = positionMs.toFloat().coerceIn(0f, duration),
-                    onValueChange = { viewModel.seekTo(it.toLong()) },
-                    valueRange = 0f..duration,
+                NowPlayingSeekBar(
+                    durationMs = now.durationMs,
+                    viewModel = viewModel,
+                    onSeek = viewModel::seekTo,
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatDuration(positionMs), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
-                    Text(formatDuration(now.durationMs), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
-                }
                 if (state.activeQueue?.name == "Audiobook") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { viewModel.seekBy(-30_000) }) { Text("-30s", color = Color.White) }
@@ -300,4 +312,158 @@ private fun TrackMeta(
         textAlign = align,
         modifier = modifier,
     )
+}
+
+@Composable
+private fun NowPlayingSeekBar(
+    durationMs: Long,
+    viewModel: MainViewModel,
+    onSeek: (Long) -> Unit,
+) {
+    val playerPositionMs by viewModel.positionMs.collectAsStateWithLifecycle()
+    var seekState by remember { mutableStateOf(SeekUiState()) }
+    var showTimeDialog by remember { mutableStateOf(false) }
+    var timeText by remember { mutableStateOf("") }
+    var barWidthPx by remember { mutableFloatStateOf(1f) }
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val duration = durationMs.coerceAtLeast(1L)
+    val shownMs by remember(seekState, playerPositionMs) {
+        derivedStateOf { seekState.displayedPositionMs(playerPositionMs, SystemClock.elapsedRealtime()) }
+    }
+    val thumb = remember { Animatable(0f) }
+    LaunchedEffect(shownMs, seekState.dragging, duration) {
+        val target = (shownMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+        if (seekState.dragging) thumb.snapTo(target)
+        else thumb.animateTo(target, tween(durationMillis = 180))
+    }
+    LaunchedEffect(playerPositionMs, seekState.holdTargetMs, seekState.holdUntilElapsedMs) {
+        val holdUntil = seekState.holdUntilElapsedMs
+        if (seekState.holdTargetMs != null) {
+            val wait = (holdUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            if (wait > 0L) kotlinx.coroutines.delay(wait)
+        }
+        seekState = SeekUiState.clearHoldIfSettled(seekState, playerPositionMs, SystemClock.elapsedRealtime())
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        if (seekState.dragging) {
+            Text(
+                formatDuration(seekState.dragPositionMs),
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+            if (seekState.scrubRate < 1f) {
+                Text(
+                    SeekUiState.FINE_SCRUB_LABEL,
+                    color = Color.White.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .pointerInput(duration, barWidthPx) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val width = size.width.toFloat().coerceAtLeast(1f)
+                        val startY = down.position.y
+                        var dragged = false
+                        val touchMs = ((down.position.x / width) * duration).toLong().coerceIn(0L, duration)
+                        var state = SeekUiState.startDrag(touchMs)
+                        seekState = state
+                        var lastX = down.position.x
+                        do {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: break
+                            val dx = change.position.x - lastX
+                            lastX = change.position.x
+                            if (kotlin.math.abs(dx) > 0.5f || kotlin.math.abs(change.position.y - startY) > 2f) dragged = true
+                            val verticalDp = with(density) { kotlin.math.abs(change.position.y - startY).toDp().value }
+                            state = SeekUiState.dragBy(state, dx, width, duration, verticalDp)
+                            seekState = state
+                            change.consume()
+                        } while (event.changes.any { it.pressed })
+                        if (!dragged) {
+                            val tapMs = ((down.position.x / width) * duration).toLong().coerceIn(0L, duration)
+                            seekState = SeekUiState.tap(tapMs, SystemClock.elapsedRealtime())
+                            onSeek(tapMs)
+                        } else {
+                            seekState = SeekUiState.release(state, SystemClock.elapsedRealtime())
+                            onSeek(state.dragPositionMs)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val fraction = thumb.value
+            val thumbRadius = if (seekState.dragging) 10.dp else 7.dp
+            Canvas(Modifier.fillMaxWidth().height(48.dp)) {
+                val cy = size.height / 2f
+                val trackHeight = 4.dp.toPx()
+                drawLine(
+                    color = Color.White.copy(alpha = 0.28f),
+                    start = Offset(0f, cy),
+                    end = Offset(size.width, cy),
+                    strokeWidth = trackHeight,
+                )
+                drawLine(
+                    color = Color.White,
+                    start = Offset(0f, cy),
+                    end = Offset(size.width * fraction, cy),
+                    strokeWidth = trackHeight,
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = thumbRadius.toPx(),
+                    center = Offset(size.width * fraction, cy),
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                formatDuration(shownMs),
+                color = Color.White.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.clickable {
+                    timeText = formatDuration(shownMs)
+                    showTimeDialog = true
+                },
+            )
+            Text(formatDuration(durationMs), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+
+    if (showTimeDialog) {
+        AlertDialog(
+            onDismissRequest = { showTimeDialog = false },
+            title = { Text("Go to time") },
+            text = {
+                OutlinedTextField(
+                    value = timeText,
+                    onValueChange = { timeText = it },
+                    singleLine = true,
+                    label = { Text("h:mm:ss or mm:ss") },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val parsed = SeekTime.parse(timeText)
+                    if (parsed != null) {
+                        val target = parsed.coerceIn(0L, duration)
+                        seekState = SeekUiState.tap(target, SystemClock.elapsedRealtime())
+                        onSeek(target)
+                        showTimeDialog = false
+                    }
+                }) { Text("Seek") }
+            },
+            dismissButton = { TextButton(onClick = { showTimeDialog = false }) { Text("Cancel") } },
+        )
+    }
 }
