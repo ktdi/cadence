@@ -74,6 +74,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -832,14 +833,19 @@ private fun SearchPane(
 ) {
     val layout = LocalCadenceLayout.current
     var overflow by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(query) {
+        delay(app.cadence.player.domain.QueryDebounce.DELAY_MS)
+        viewModel.setSearch(query)
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = viewModel::setSearch,
+                value = query,
+                onValueChange = { query = it },
                 modifier = Modifier.weight(1f).padding(layout.screenPadding.dp),
                 label = { Text(layout.searchLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,

@@ -21,12 +21,15 @@ import app.cadence.player.domain.LibraryIndex
 import app.cadence.player.domain.LibraryOrganizer
 import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.LibraryTabLayout
+import app.cadence.player.domain.ListSearch
 import app.cadence.player.domain.NavBarOrder
 import app.cadence.player.domain.LrcDocument
 import app.cadence.player.domain.M3uCodec
 import app.cadence.player.domain.PlaybackUiPolicy
 import app.cadence.player.domain.QueueSnapshot
 import app.cadence.player.domain.RepeatMode
+import app.cadence.player.domain.QueryDebounce
+import app.cadence.player.domain.SearchIndex
 import app.cadence.player.domain.SearchResults
 import app.cadence.player.domain.SmartPlaylistKind
 import app.cadence.player.domain.StorageLabels
@@ -45,6 +48,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -84,11 +88,13 @@ data class LibraryUiState(
     val storageVolumes: List<StorageVolumeLabel> = emptyList(),
 )
 
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as CadenceApp
     private val container = app.container
 
     private val searchQuery = MutableStateFlow("")
+    private val songSearchIndex = MutableStateFlow(SearchIndex())
     private val searchResults = MutableStateFlow(SearchResults())
     private val lyrics = MutableStateFlow(LrcDocument(emptyList(), synced = false))
     private val lyricsOffset = MutableStateFlow(0L)
@@ -212,19 +218,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            combine(searchQuery, container.library.tracks, settingsState) { query, tracks, settings ->
-                Triple(query, tracks, settings)
-            }.collectLatest { (query, tracks, settings) ->
-                    searchResults.value = if (query.isBlank()) {
-                        SearchResults()
+            combine(container.library.tracks, settingsState) { tracks, settings -> tracks to settings }
+                .collectLatest { (tracks, settings) ->
+                    val music = AudiobookCatalog.musicTracks(
+                        tracks,
+                        settings.audiobookFolders,
+                        settings.hideAudiobooksFromLibrary,
+                        settings.audiobookFiles,
+                    )
+                    songSearchIndex.value = withContext(Dispatchers.Default) { SearchIndex.songs(music) }
+                }
+        }
+        viewModelScope.launch {
+            searchQuery
+                .debounce(QueryDebounce.DELAY_MS)
+                .distinctUntilChanged()
+                .collectLatest { query ->
+                    if (query.isBlank()) {
+                        searchResults.value = SearchResults()
                     } else {
-                        val music = AudiobookCatalog.musicTracks(
-                            tracks,
-                            settings.audiobookFolders,
-                            settings.hideAudiobooksFromLibrary,
-                            settings.audiobookFiles,
-                        )
-                        withContext(Dispatchers.Default) { LibraryOrganizer.search(music, query) }
+                        val index = songSearchIndex.value
+                        val songs = withContext(Dispatchers.Default) {
+                            index.filterSongs(ListSearch.normalize(query))
+                        }
+                        searchResults.value = SearchResults(songs = songs)
                     }
                 }
         }

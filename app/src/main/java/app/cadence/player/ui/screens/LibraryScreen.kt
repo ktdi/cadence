@@ -194,13 +194,13 @@ fun LibraryScreen(
         }
     }
     LaunchedEffect(listQuery) {
-        delay(100)
-        appliedQuery = ListSearch.normalize(listQuery)
+        delay(app.cadence.player.domain.QueryDebounce.DELAY_MS)
+        appliedQuery = withContext(Dispatchers.Default) { ListSearch.normalize(listQuery) }
     }
     val hideKeyboardOnScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y != 0f) hideKeyboard()
+                if (source == NestedScrollSource.UserInput && available.y != 0f) hideKeyboard()
                 return Offset.Zero
             }
         }
@@ -252,28 +252,43 @@ fun LibraryScreen(
             state.genres.associate { it.name to ListSearch.nameKey(it.name) }
         }
     }
-    val visibleTracks = remember(state.musicTracks, songKeys, appliedQuery) {
-        if (appliedQuery.isEmpty()) state.musicTracks
-        else if (songKeys.isEmpty()) state.musicTracks.filter { ListSearch.matchesSong(appliedQuery, it) }
-        else songKeys.filter { ListSearch.matchesNormalized(appliedQuery, it.second) }.map { it.first }
-    }
-    val visibleAlbums = remember(state.albums, albumKeys, appliedQuery) {
-        if (appliedQuery.isEmpty()) state.albums
-        else state.albums.filter { ListSearch.matchesNormalized(appliedQuery, albumKeys[it.albumId] ?: ListSearch.nameKey(it.name)) }
-    }
-    val visibleArtists = remember(state.artists, artistKeys, appliedQuery) {
-        if (appliedQuery.isEmpty()) state.artists
-        else state.artists.filter { ListSearch.matchesNormalized(appliedQuery, artistKeys[it.name] ?: ListSearch.nameKey(it.name)) }
-    }
-    val visibleAlbumArtists = remember(state.albumArtists, albumArtistKeys, appliedQuery) {
-        if (appliedQuery.isEmpty()) state.albumArtists
-        else state.albumArtists.filter {
-            ListSearch.matchesNormalized(appliedQuery, albumArtistKeys[it.name] ?: ListSearch.nameKey(it.name))
+    var visibleTracks by remember { mutableStateOf(state.musicTracks) }
+    var visibleAlbums by remember { mutableStateOf(state.albums) }
+    var visibleArtists by remember { mutableStateOf(state.artists) }
+    var visibleAlbumArtists by remember { mutableStateOf(state.albumArtists) }
+    var visibleGenres by remember { mutableStateOf(state.genres) }
+    LaunchedEffect(state.musicTracks, songKeys, appliedQuery) {
+        visibleTracks = withContext(Dispatchers.Default) {
+            if (appliedQuery.isEmpty()) state.musicTracks
+            else if (songKeys.isEmpty()) state.musicTracks
+            else songKeys.filter { ListSearch.matchesNormalized(appliedQuery, it.second) }.map { it.first }
         }
     }
-    val visibleGenres = remember(state.genres, genreKeys, appliedQuery) {
-        if (appliedQuery.isEmpty()) state.genres
-        else state.genres.filter { ListSearch.matchesNormalized(appliedQuery, genreKeys[it.name] ?: ListSearch.nameKey(it.name)) }
+    LaunchedEffect(state.albums, albumKeys, appliedQuery) {
+        visibleAlbums = withContext(Dispatchers.Default) {
+            if (appliedQuery.isEmpty()) state.albums
+            else state.albums.filter { ListSearch.matchesNormalized(appliedQuery, albumKeys[it.albumId] ?: ListSearch.nameKey(it.name)) }
+        }
+    }
+    LaunchedEffect(state.artists, artistKeys, appliedQuery) {
+        visibleArtists = withContext(Dispatchers.Default) {
+            if (appliedQuery.isEmpty()) state.artists
+            else state.artists.filter { ListSearch.matchesNormalized(appliedQuery, artistKeys[it.name] ?: ListSearch.nameKey(it.name)) }
+        }
+    }
+    LaunchedEffect(state.albumArtists, albumArtistKeys, appliedQuery) {
+        visibleAlbumArtists = withContext(Dispatchers.Default) {
+            if (appliedQuery.isEmpty()) state.albumArtists
+            else state.albumArtists.filter {
+                ListSearch.matchesNormalized(appliedQuery, albumArtistKeys[it.name] ?: ListSearch.nameKey(it.name))
+            }
+        }
+    }
+    LaunchedEffect(state.genres, genreKeys, appliedQuery) {
+        visibleGenres = withContext(Dispatchers.Default) {
+            if (appliedQuery.isEmpty()) state.genres
+            else state.genres.filter { ListSearch.matchesNormalized(appliedQuery, genreKeys[it.name] ?: ListSearch.nameKey(it.name)) }
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -816,7 +831,9 @@ private fun ArtistGrid(
 ) {
     val layout = LocalCadenceLayout.current
     val names = remember(artists) { artists.map { it.name } }
-    val jumpTargets = remember(names) { ArtistIndex.jumpTargets(names) }
+    val jumpTargets by produceState(emptyMap<Char, Int>(), names) {
+        value = withContext(Dispatchers.Default) { ArtistIndex.jumpTargets(names) }
+    }
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     var scrubLetter by remember { mutableStateOf<Char?>(null) }
@@ -1117,16 +1134,21 @@ private fun FolderPane(
         StorageLabels.inferFromPaths(state.folders.map { it.path } + state.tracks.map { it.folderPath })
     }
     if (state.settings.folderBrowseMode == FolderBrowseMode.FLAT) {
-        val visibleFolders = remember(state.folders, volumes, query) {
-            if (query.isEmpty()) state.folders
-            else state.folders.filter {
-                ListSearch.matchesName(query, StorageLabels.displayName(it.path, it.name, volumes))
+        var visibleFolders by remember { mutableStateOf(state.folders) }
+        LaunchedEffect(state.folders, volumes, query) {
+            visibleFolders = withContext(Dispatchers.Default) {
+                if (query.isEmpty()) state.folders
+                else state.folders.filter {
+                    ListSearch.matchesName(query, StorageLabels.displayName(it.path, it.name, volumes))
+                }
             }
         }
-        val labels = remember(visibleFolders, volumes) {
-            FolderIndex.labels(
-                visibleFolders.map { StorageLabels.displayName(it.path, it.name, volumes) },
-            )
+        val labels by produceState(emptyList<String>(), visibleFolders, volumes) {
+            value = withContext(Dispatchers.Default) {
+                FolderIndex.labels(
+                    visibleFolders.map { StorageLabels.displayName(it.path, it.name, volumes) },
+                )
+            }
         }
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -1244,21 +1266,28 @@ private fun FolderPane(
         val children = remember(node, volumes) {
             node.children.sortedBy { StorageLabels.displayName(it.path, it.name, volumes).lowercase() }
         }
-        val visibleChildren = remember(children, volumes, query) {
-            if (query.isEmpty()) children
-            else children.filter {
-                ListSearch.matchesName(query, StorageLabels.displayName(it.path, it.name, volumes))
+        var visibleChildren by remember { mutableStateOf(children) }
+        var visibleTracks by remember { mutableStateOf(directTracks) }
+        LaunchedEffect(children, directTracks, volumes, query) {
+            val filtered = withContext(Dispatchers.Default) {
+                val nextChildren = if (query.isEmpty()) children else children.filter {
+                    ListSearch.matchesName(query, StorageLabels.displayName(it.path, it.name, volumes))
+                }
+                val nextTracks = if (query.isEmpty()) directTracks else directTracks.filter {
+                    ListSearch.matchesSong(query, it)
+                }
+                nextChildren to nextTracks
             }
+            visibleChildren = filtered.first
+            visibleTracks = filtered.second
         }
-        val visibleTracks = remember(directTracks, query) {
-            if (query.isEmpty()) directTracks
-            else directTracks.filter { ListSearch.matchesSong(query, it) }
-        }
-        val labels = remember(visibleChildren, visibleTracks, volumes) {
-            FolderIndex.labels(
-                folderNames = visibleChildren.map { StorageLabels.displayName(it.path, it.name, volumes) },
-                songTitles = visibleTracks.map { it.title },
-            )
+        val labels by produceState(emptyList<String>(), visibleChildren, visibleTracks, volumes) {
+            value = withContext(Dispatchers.Default) {
+                FolderIndex.labels(
+                    folderNames = visibleChildren.map { StorageLabels.displayName(it.path, it.name, volumes) },
+                    songTitles = visibleTracks.map { it.title },
+                )
+            }
         }
         if (tree.trackCount == 0 && node.children.isEmpty() && directTracks.isEmpty()) {
             EmptyLibraryMessage(folderEmptyMessage(state))
@@ -1329,7 +1358,9 @@ private fun FolderIndexedList(
 ) {
     val layout = LocalCadenceLayout.current
     val listState = remember(resetKey) { LazyListState() }
-    val jumpTargets = remember(labels) { ArtistIndex.jumpTargets(labels) }
+    val jumpTargets by produceState(emptyMap<Char, Int>(), labels) {
+        value = withContext(Dispatchers.Default) { ArtistIndex.jumpTargets(labels) }
+    }
     var scrubLetter by remember { mutableStateOf<Char?>(null) }
     val showBar = FolderIndex.shouldShow(labels)
 
