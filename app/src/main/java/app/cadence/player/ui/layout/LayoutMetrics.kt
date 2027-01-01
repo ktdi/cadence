@@ -99,17 +99,23 @@ data class CadenceLayoutMetrics(
 
     val searchIconSize: Float
         get() = when (density) {
-            DensityTier.EXTRA_COMPACT -> 40f
-            DensityTier.COMPACT -> 42f
-            DensityTier.REGULAR -> 44f
+            DensityTier.EXTRA_COMPACT -> 44f
+            DensityTier.COMPACT -> 44f
+            DensityTier.REGULAR -> 48f
         }
 
     val miniPlayerBarHeight: Float
         get() = when (density) {
-            DensityTier.EXTRA_COMPACT -> 48f
-            DensityTier.COMPACT -> 50f
-            DensityTier.REGULAR -> 52f
+            DensityTier.EXTRA_COMPACT -> 52f
+            DensityTier.COMPACT -> 54f
+            DensityTier.REGULAR -> 56f
         }
+
+    val miniPlayerGlyphSize: Float
+        get() = if (isCompact) 24f else 26f
+
+    val miniPlayerTransportSize: Float
+        get() = 44f
 
     val miniPlayerBarArt: Float
         get() = miniPlayerBarHeight - 12f
@@ -162,10 +168,10 @@ data class CadenceLayoutMetrics(
         }
 
     val floatingNavButtonSize: Float
-        get() = if (isCompact) 40f else 48f
+        get() = if (isCompact) 44f else 48f
 
     val floatingNavGlyphSize: Float
-        get() = if (isCompact) 20f else 22f
+        get() = if (isCompact) 24f else 26f
 
     val floatingNavSpacing: Float
         get() = if (isCompact) 2f else 4f

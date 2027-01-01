@@ -750,8 +750,8 @@ private fun CompactMiniPlayer(
             val repeatAll = queue?.repeatMode == RepeatMode.ALL
             val canPrevious = progress > 3000L || repeatAll || orderPos > 0
             val canNext = repeatAll || (orderPos >= 0 && orderPos < order.lastIndex)
-            val transport = if (layout.isCompact) 40.dp else 44.dp
-            val glyph = if (layout.isCompact) 22.dp else 24.dp
+            val transport = layout.miniPlayerTransportSize.dp
+            val glyph = layout.miniPlayerGlyphSize.dp
             MiniTransportButton(
                 enabled = canPrevious,
                 onClick = viewModel::previous,

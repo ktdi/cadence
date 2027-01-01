@@ -72,7 +72,7 @@ data class LibraryUiState(
     val folders: List<app.cadence.player.domain.FolderGroup> = emptyList(),
     val folderTree: app.cadence.player.domain.FolderNode = LibraryIndex.EMPTY.folderTree,
     val playlists: List<app.cadence.player.domain.Playlist> = emptyList(),
-    val selectedLibraryTab: LibraryTab = LibraryTab.SONGS,
+    val selectedLibraryTab: LibraryTab = LibraryTab.FOLDERS,
     val storageVolumes: List<StorageVolumeLabel> = emptyList(),
 )
 
@@ -91,7 +91,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val abRepeat = MutableStateFlow(AbRepeatState())
     private val settingsState = MutableStateFlow(CadenceSettings())
     private val libraryIndex = MutableStateFlow(LibraryIndex.EMPTY)
-    private val selectedLibraryTab = MutableStateFlow(LibraryTab.SONGS)
+    private val selectedLibraryTab = MutableStateFlow(LibraryTab.FOLDERS)
     private val storageVolumes = MutableStateFlow(StorageVolumeCatalog.load(application))
 
     val positionMs: StateFlow<Long> = container.playback.positionMs

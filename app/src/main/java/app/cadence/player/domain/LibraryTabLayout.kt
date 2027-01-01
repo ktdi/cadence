@@ -11,7 +11,16 @@ enum class LibraryTab(val label: String) {
     ;
 
     companion object {
-        val DEFAULT_ORDER: List<LibraryTab> = entries.toList()
+        val DEFAULT_ORDER: List<LibraryTab> = listOf(
+            FOLDERS,
+            ARTISTS,
+            SONGS,
+            ALBUMS,
+            ALBUM_ARTISTS,
+            GENRES,
+            PLAYLISTS,
+        )
+        val DEFAULT_HIDDEN: Set<LibraryTab> = setOf(SONGS, ALBUMS, ALBUM_ARTISTS, GENRES, PLAYLISTS)
 
         fun fromName(raw: String?): LibraryTab? {
             if (raw.isNullOrBlank()) return null
@@ -28,7 +37,7 @@ enum class LibraryTab(val label: String) {
  */
 data class LibraryTabLayout(
     val order: List<LibraryTab> = LibraryTab.DEFAULT_ORDER,
-    val hidden: Set<LibraryTab> = emptySet(),
+    val hidden: Set<LibraryTab> = LibraryTab.DEFAULT_HIDDEN,
 ) {
     fun normalized(): LibraryTabLayout {
         val seen = LinkedHashSet<LibraryTab>()
@@ -109,10 +118,15 @@ data class LibraryTabLayout(
     }
 
     companion object {
-        fun fromStored(orderRaw: String?, hiddenRaw: String?): LibraryTabLayout {
+        fun fromStored(orderRaw: String?, hiddenRaw: String?, blankHiddenUsesDefault: Boolean = true): LibraryTabLayout {
+            val hidden = if (hiddenRaw.isNullOrBlank() && blankHiddenUsesDefault) {
+                LibraryTab.DEFAULT_HIDDEN
+            } else {
+                LibraryTabCodec.decodeHidden(hiddenRaw)
+            }
             return LibraryTabLayout(
                 order = LibraryTabCodec.decodeOrder(orderRaw),
-                hidden = LibraryTabCodec.decodeHidden(hiddenRaw),
+                hidden = hidden,
             ).normalized()
         }
 
@@ -120,7 +134,7 @@ data class LibraryTabLayout(
             if (orderNames == null && hiddenNames == null) return LibraryTabLayout()
             return LibraryTabLayout(
                 order = LibraryTabCodec.orderFromNames(orderNames),
-                hidden = LibraryTabCodec.hiddenFromNames(hiddenNames),
+                hidden = if (hiddenNames == null) LibraryTab.DEFAULT_HIDDEN else LibraryTabCodec.hiddenFromNames(hiddenNames),
             ).normalized()
         }
     }

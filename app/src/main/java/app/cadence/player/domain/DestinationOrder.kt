@@ -8,7 +8,8 @@ enum class Destination(val label: String) {
     ;
 
     companion object {
-        val DEFAULT_ORDER: List<Destination> = listOf(SEARCH, QUEUES, SETTINGS)
+        val DEFAULT_ORDER: List<Destination> = listOf(SEARCH, SETTINGS, QUEUES)
+        val DEFAULT_HIDDEN: Set<Destination> = setOf(QUEUES)
 
         fun fromName(raw: String?): Destination? {
             if (raw.isNullOrBlank()) return null
@@ -19,7 +20,7 @@ enum class Destination(val label: String) {
 
 data class DestinationOrder(
     val order: List<Destination> = Destination.DEFAULT_ORDER,
-    val hidden: Set<Destination> = emptySet(),
+    val hidden: Set<Destination> = Destination.DEFAULT_HIDDEN,
 ) {
     fun normalized(): DestinationOrder {
         val seen = LinkedHashSet<Destination>()
@@ -69,7 +70,11 @@ data class DestinationOrder(
             } else {
                 raw.split(',').mapNotNull { Destination.fromName(it) }
             }
-            val hidden = hiddenRaw.orEmpty().split(',').mapNotNull { Destination.fromName(it) }.toSet()
+            val hidden = if (hiddenRaw.isNullOrBlank()) {
+                Destination.DEFAULT_HIDDEN
+            } else {
+                hiddenRaw.split(',').mapNotNull { Destination.fromName(it) }.toSet()
+            }
             return DestinationOrder(order, hidden).normalized()
         }
 
@@ -77,7 +82,7 @@ data class DestinationOrder(
             if (names == null && hiddenNames == null) return DestinationOrder()
             return DestinationOrder(
                 order = names?.mapNotNull { Destination.fromName(it) } ?: Destination.DEFAULT_ORDER,
-                hidden = hiddenNames?.mapNotNull { Destination.fromName(it) }?.toSet().orEmpty(),
+                hidden = hiddenNames?.mapNotNull { Destination.fromName(it) }?.toSet() ?: Destination.DEFAULT_HIDDEN,
             ).normalized()
         }
     }

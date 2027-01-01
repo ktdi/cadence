@@ -55,8 +55,25 @@ data class NavBarOrder(
         fun tabId(tab: LibraryTab) = TAB_PREFIX + tab.name
         fun destId(destination: Destination) = DEST_PREFIX + destination.name
 
+        val DEFAULT_ORDER: List<String> = listOf(
+            tabId(LibraryTab.FOLDERS),
+            tabId(LibraryTab.ARTISTS),
+            destId(Destination.SEARCH),
+            destId(Destination.SETTINGS),
+            tabId(LibraryTab.SONGS),
+            tabId(LibraryTab.ALBUMS),
+            tabId(LibraryTab.ALBUM_ARTISTS),
+            tabId(LibraryTab.GENRES),
+            tabId(LibraryTab.PLAYLISTS),
+            destId(Destination.QUEUES),
+        )
+
         fun migrated(tabs: LibraryTabLayout, destinations: DestinationOrder): NavBarOrder {
-            val order = tabs.normalized().order.map { tabId(it) } + destinations.normalized().order.map { destId(it) }
+            val order = if (tabs.normalized() == LibraryTabLayout() && destinations.normalized() == DestinationOrder()) {
+                DEFAULT_ORDER
+            } else {
+                tabs.normalized().order.map { tabId(it) } + destinations.normalized().order.map { destId(it) }
+            }
             return NavBarOrder(order).normalized(tabs, destinations)
         }
 

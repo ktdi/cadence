@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.HeadsetAction
 import app.cadence.player.domain.LibraryBrowseLayouts
+import app.cadence.player.domain.Destination
 import app.cadence.player.domain.DestinationOrder
 import app.cadence.player.domain.DestinationOrderCodec
 import app.cadence.player.domain.LibraryTabCodec
@@ -91,6 +92,7 @@ class UserPreferences(private val context: Context) {
         val destinationOrder = stringPreferencesKey("destination_order")
         val hiddenDestinations = stringPreferencesKey("hidden_destinations")
         val navBarOrder = stringPreferencesKey("nav_bar_order")
+        val navVisibilityDefaults = booleanPreferencesKey("nav_visibility_defaults")
     }
 
     val settings: Flow<CadenceSettings> = context.dataStore.data.map { prefs -> prefs.toSettings() }
@@ -139,6 +141,7 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.destinationOrder] = DestinationOrderCodec.encode(next.destinationOrder)
             prefs[Keys.hiddenDestinations] = DestinationOrderCodec.encodeHidden(next.destinationOrder.hidden)
             prefs[Keys.navBarOrder] = NavBarOrderCodec.encode(next.navBarOrder)
+            prefs[Keys.navVisibilityDefaults] = true
         }
     }
 
@@ -166,7 +169,11 @@ class UserPreferences(private val context: Context) {
         virtualizer = this[Keys.virt] ?: 0,
         reverb = this[Keys.reverb] ?: 0,
         activeQueueId = this[Keys.activeQueue] ?: -1L,
-        libraryTabs = LibraryTabLayout.fromStored(this[Keys.libraryTabOrder], this[Keys.hiddenLibraryTabs]),
+        libraryTabs = LibraryTabLayout.fromStored(
+            this[Keys.libraryTabOrder],
+            this[Keys.hiddenLibraryTabs],
+            blankHiddenUsesDefault = this[Keys.navVisibilityDefaults] != true,
+        ),
         libraryBrowseLayouts = LibraryBrowseLayouts.fromStored(
             albums = this[Keys.albumBrowseLayout],
             artists = this[Keys.artistBrowseLayout],
@@ -174,7 +181,14 @@ class UserPreferences(private val context: Context) {
             genres = this[Keys.genreBrowseLayout],
         ),
         libraryTabPosition = LibraryTabPositionSetting.parse(this[Keys.libraryTabPosition]),
-        destinationOrder = DestinationOrder.fromStored(this[Keys.destinationOrder], this[Keys.hiddenDestinations]),
+        destinationOrder = if (this[Keys.navVisibilityDefaults] != true && this[Keys.hiddenDestinations].isNullOrBlank()) {
+            DestinationOrder.fromStored(this[Keys.destinationOrder], null)
+        } else {
+            DestinationOrder(
+                order = DestinationOrder.fromStored(this[Keys.destinationOrder], "SEARCH").order,
+                hidden = this[Keys.hiddenDestinations].orEmpty().split(',').mapNotNull { Destination.fromName(it) }.toSet(),
+            ).normalized()
+        },
     ).let { settings ->
         settings.copy(
             navBarOrder = NavBarOrder.fromStored(this[Keys.navBarOrder], settings.libraryTabs, settings.destinationOrder),

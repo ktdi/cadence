@@ -7,10 +7,15 @@ class NavBarOrderTest {
     @Test
     fun missingStoredOrderMigratesTabsThenDestinations() {
         val migrated = NavBarOrder.fromStored(null, LibraryTabLayout(), DestinationOrder())
-        assertThat(migrated.order.first()).isEqualTo(NavBarOrder.tabId(LibraryTab.SONGS))
+        assertThat(migrated.visible(LibraryTabLayout(), DestinationOrder())).containsExactly(
+            NavBarOrder.tabId(LibraryTab.FOLDERS),
+            NavBarOrder.tabId(LibraryTab.ARTISTS),
+            NavBarOrder.destId(Destination.SEARCH),
+            NavBarOrder.destId(Destination.SETTINGS),
+        ).inOrder()
         assertThat(migrated.order).doesNotContain(NavBarOrder.destId(Destination.LIBRARY))
-        assertThat(migrated.order.indexOf(NavBarOrder.tabId(LibraryTab.PLAYLISTS)))
-            .isLessThan(migrated.order.indexOf(NavBarOrder.destId(Destination.SEARCH)))
+        assertThat(migrated.order.indexOf(NavBarOrder.destId(Destination.SETTINGS)))
+            .isLessThan(migrated.order.indexOf(NavBarOrder.tabId(LibraryTab.SONGS)))
     }
 
     @Test

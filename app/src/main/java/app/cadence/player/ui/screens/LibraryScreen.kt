@@ -538,13 +538,15 @@ private fun SearchIconButton(onClick: () -> Unit) {
     Box(
         Modifier
             .size(layout.searchIconSize.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             Icons.Rounded.Search,
             contentDescription = "Search in this list",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(layout.floatingNavGlyphSize.dp),
         )
     }

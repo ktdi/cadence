@@ -6,18 +6,18 @@ import org.junit.Test
 class NavReorderTest {
     @Test
     fun visibleReorderMovesOnlyVisibleTabsAndKeepsHiddenSlots() {
-        val layout = LibraryTabLayout()
+        val layout = LibraryTabLayout(hidden = emptySet())
             .setVisible(LibraryTab.FOLDERS, false)
             .reorderVisible(from = 2, to = 0)
         assertThat(layout.visibleTabs()).containsExactly(
+            LibraryTab.ALBUMS,
             LibraryTab.ARTISTS,
             LibraryTab.SONGS,
-            LibraryTab.ALBUMS,
             LibraryTab.ALBUM_ARTISTS,
             LibraryTab.GENRES,
             LibraryTab.PLAYLISTS,
         ).inOrder()
-        assertThat(layout.order[1]).isEqualTo(LibraryTab.FOLDERS)
+        assertThat(layout.order.first()).isEqualTo(LibraryTab.FOLDERS)
         assertThat(layout.hidden).containsExactly(LibraryTab.FOLDERS)
     }
 
@@ -44,7 +44,7 @@ class NavReorderTest {
 
     @Test
     fun destinationReorderPersistsThroughTheCodec() {
-        val moved = DestinationOrder().reorder(from = 2, to = 0)
+        val moved = DestinationOrder().reorder(from = 1, to = 0)
         assertThat(moved.order.first()).isEqualTo(Destination.SETTINGS)
         val restored = DestinationOrder.fromStored(DestinationOrderCodec.encode(moved))
         assertThat(restored).isEqualTo(moved)
@@ -60,7 +60,11 @@ class NavReorderTest {
             .setVisible(Destination.SETTINGS, false)
         assertThat(hidden.visible()).containsExactly(Destination.SETTINGS)
         assertThat(hidden.order).doesNotContain(Destination.LIBRARY)
-        assertThat(DestinationOrder.fromStored(null, null).visible()).isEqualTo(Destination.DEFAULT_ORDER)
+        assertThat(DestinationOrder.fromStored(null, null).visible()).containsExactly(
+            Destination.SEARCH,
+            Destination.SETTINGS,
+        ).inOrder()
+        assertThat(DestinationOrder().visible()).containsExactly(Destination.SEARCH, Destination.SETTINGS).inOrder()
         val restored = DestinationOrder.fromStored(
             DestinationOrderCodec.encode(hidden),
             DestinationOrderCodec.encodeHidden(hidden.hidden),
