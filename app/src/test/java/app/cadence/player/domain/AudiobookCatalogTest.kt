@@ -47,6 +47,22 @@ class AudiobookCatalogTest {
     }
 
     @Test
+    fun choosingAFolderIncludesEveryNestedSubfolder() {
+        val tracks = listOf(
+            track(1, "/sd/Books/Series/Dune", "Dune", "Chapter", file = "1.mp3"),
+            track(2, "/sd/Books/Other", "Other", "Chapter", file = "2.mp3"),
+            track(3, "/sd/Music", "Song", "Song", file = "song.mp3"),
+        )
+        val chosen = setOf("/sd/Books")
+        assertThat(AudiobookCatalog.isAudiobookTrack(tracks[0], chosen)).isTrue()
+        assertThat(AudiobookCatalog.isAudiobookTrack(tracks[1], chosen)).isTrue()
+        assertThat(AudiobookCatalog.isAudiobookTrack(tracks[2], chosen)).isFalse()
+        val books = AudiobookCatalog.books(tracks, chosen)
+        assertThat(books.map { it.title }).containsExactly("Other", "Series").inOrder()
+        assertThat(books.first { it.title == "Series" }.chapters.map { it.id }).containsExactly(1L)
+    }
+
+    @Test
     fun hiddenAudiobooksLeaveTheMusicLibraryButStayInFolders() {
         val tracks = listOf(
             track(1, "/books/One", "One", "A", file = "1.mp3"),

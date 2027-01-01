@@ -38,10 +38,9 @@ object AudiobookCatalog {
         roots.forEach { root ->
             val inRoot = tracks.filter { FolderPaths.isSameOrDescendant(root, it.folderPath) }
             val childFolders = inRoot
-                .map { FolderPaths.normalize(it.folderPath) }
-                .filter { it != root && FolderPaths.parent(it) == root }
+                .mapNotNull { directChild(root, it.folderPath) }
                 .distinct()
-                .sortedBy { FolderPaths.name(it).lowercase() }
+                .sortedWith { left, right -> naturalCompare(FolderPaths.name(left), FolderPaths.name(right)) }
             childFolders.forEach { child ->
                 val chapters = sortChapters(inRoot.filter { FolderPaths.isSameOrDescendant(child, it.folderPath) })
                 if (chapters.isNotEmpty()) {
@@ -93,6 +92,15 @@ object AudiobookCatalog {
             hours > 0 -> "${hours}h left"
             else -> "${minutes}m left"
         }
+    }
+
+    private fun directChild(root: String, folderPath: String): String? {
+        val folder = FolderPaths.normalize(folderPath)
+        if (folder == root || !FolderPaths.isSameOrDescendant(root, folder)) return null
+        val rest = folder.removePrefix(root).trim('/')
+        val first = rest.substringBefore('/')
+        if (first.isBlank()) return null
+        return "$root/$first"
     }
 
     private fun book(id: String, title: String, chapters: List<Track>): Audiobook {
