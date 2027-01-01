@@ -236,7 +236,7 @@ private fun LibraryTabsSettings(
     Column(verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 4.dp else 6.dp)) {
         Text("Library Tabs", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Show or hide Songs, Folders, Albums, Artists, Album artists, Genres, Playlists, Audiobooks, Search, and Queues. Long-press and drag icons on the bottom row to reorder them. At least one library tab stays visible.",
+            "Show or hide Songs, Folders, Albums, Artists, Album artists, Genres, Playlists, Audiobooks, and Queues. Long-press and drag icons on the bottom row to reorder them. At least one library tab stays visible.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
         )

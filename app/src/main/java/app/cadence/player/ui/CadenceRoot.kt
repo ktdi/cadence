@@ -146,7 +146,7 @@ private fun CadenceRootContent(
     }
     LaunchedEffect(tab, state.settings.destinationOrder) {
         val destinations = state.settings.destinationOrder
-        if (tab == 1 && !destinations.isVisible(Destination.SEARCH)) tab = 0
+        if (tab == 1) tab = 0
         if (tab == 2 && !destinations.isVisible(Destination.QUEUES)) {
             tab = 0
             if (overlay == Overlay.QUEUES) overlay = Overlay.NONE
@@ -194,7 +194,6 @@ private fun CadenceRootContent(
                             NavBarOrder.tabId(state.settings.libraryTabs.resolveActive(state.selectedLibraryTab))
                         } else {
                             when (tab) {
-                                1 -> NavBarOrder.destId(Destination.SEARCH)
                                 2 -> NavBarOrder.destId(Destination.QUEUES)
                                 else -> NavBarOrder.destId(Destination.SETTINGS)
                             }
@@ -249,14 +248,6 @@ private fun CadenceRootContent(
                                                     tab = 3
                                                     showAudiobookFolders = true
                                                 },
-                                            ) { tracks ->
-                                                tagTracks = tracks
-                                                overlay = Overlay.TAGS
-                                            }
-                                            1 -> SearchPane(
-                                                state = state,
-                                                viewModel = viewModel,
-                                                onExportQueue = { exportM3u.launch("cadence-queue.m3u8") },
                                             ) { tracks ->
                                                 tagTracks = tracks
                                                 overlay = Overlay.TAGS
@@ -354,7 +345,7 @@ private fun CadenceRootContent(
                                                     draggingNavId = null
                                                 },
                                                 onLibrary = { tab = 0 },
-                                                onSearch = { tab = 1 },
+                                                onSearch = { tab = 0 },
                                                 onQueues = { tab = 2; overlay = Overlay.QUEUES },
                                                 onSettings = { tab = 3 },
                                             )
@@ -519,7 +510,7 @@ private fun BottomIconRow(
                     )
                 } else if (destination != null) {
                     val selected = when (destination) {
-                        Destination.SEARCH -> tab == 1
+                        Destination.SEARCH -> false
                         Destination.QUEUES -> tab == 2
                         Destination.SETTINGS -> tab == 3
                         Destination.LIBRARY -> false

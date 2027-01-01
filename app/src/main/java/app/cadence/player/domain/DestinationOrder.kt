@@ -8,7 +8,7 @@ enum class Destination(val label: String) {
     ;
 
     companion object {
-        val DEFAULT_ORDER: List<Destination> = listOf(SEARCH, SETTINGS, QUEUES)
+        val DEFAULT_ORDER: List<Destination> = listOf(SETTINGS, QUEUES)
         val DEFAULT_HIDDEN: Set<Destination> = setOf(QUEUES)
 
         fun fromName(raw: String?): Destination? {
@@ -24,9 +24,9 @@ data class DestinationOrder(
 ) {
     fun normalized(): DestinationOrder {
         val seen = LinkedHashSet<Destination>()
-        order.forEach { if (it != Destination.LIBRARY) seen.add(it) }
+        order.forEach { if (it != Destination.LIBRARY && it != Destination.SEARCH) seen.add(it) }
         Destination.DEFAULT_ORDER.forEach { seen.add(it) }
-        val nextHidden = hidden.filter { it == Destination.SEARCH || it == Destination.QUEUES }.toSet()
+        val nextHidden = hidden.filter { it == Destination.QUEUES }.toSet()
         return DestinationOrder(seen.toList(), nextHidden)
     }
 
@@ -38,7 +38,7 @@ data class DestinationOrder(
 
     fun setVisible(destination: Destination, visible: Boolean): DestinationOrder {
         val layout = normalized()
-        if (destination != Destination.SEARCH && destination != Destination.QUEUES) return layout
+        if (destination != Destination.QUEUES) return layout
         val nextHidden = if (visible) layout.hidden - destination else layout.hidden + destination
         return layout.copy(hidden = nextHidden).normalized()
     }
@@ -93,7 +93,7 @@ object DestinationOrderCodec {
         order.normalized().order.joinToString(",") { it.name }
 
     fun encodeHidden(hidden: Set<Destination>): String =
-        hidden.filter { it == Destination.SEARCH || it == Destination.QUEUES }
+        hidden.filter { it == Destination.QUEUES }
             .map { it.name }
             .sorted()
             .joinToString(",")

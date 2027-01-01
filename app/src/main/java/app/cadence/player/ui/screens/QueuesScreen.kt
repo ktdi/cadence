@@ -15,6 +15,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -29,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
@@ -53,7 +57,41 @@ fun QueuesScreen(
     var name by remember { mutableStateOf("") }
     var renamingId by remember { mutableStateOf<Long?>(null) }
     val layout = LocalCadenceLayout.current
-    BackHandler(onBack = onBack)
+    var query by remember { mutableStateOf("") }
+    var searchOpen by remember { mutableStateOf(false) }
+    var everythingExpanded by rememberSaveable { mutableStateOf(true) }
+    var seeAllGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(query) {
+        delay(app.cadence.player.domain.QueryDebounce.DELAY_MS)
+        viewModel.setSearch(query)
+    }
+    val normalizedQuery = remember(query) { app.cadence.player.domain.ListSearch.normalize(query) }
+    val visibleQueues = remember(state.queues, normalizedQuery) {
+        if (normalizedQuery.isEmpty()) state.queues
+        else state.queues.filter { app.cadence.player.domain.ListSearch.matchesName(normalizedQuery, it.name) }
+    }
+    BackHandler(onBack = {
+        when {
+            seeAllGroup != null -> seeAllGroup = null
+            searchOpen || query.isNotBlank() -> {
+                query = ""
+                searchOpen = false
+                viewModel.setSearch("")
+            }
+            else -> onBack()
+        }
+    })
+    if (seeAllGroup != null) {
+        SeeAllResults(
+            group = seeAllGroup.orEmpty(),
+            results = state.everything,
+            state = state,
+            viewModel = viewModel,
+            onBack = { seeAllGroup = null },
+            onEditTags = {},
+        )
+        return
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -64,8 +102,26 @@ fun QueuesScreen(
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
-            itemsIndexed(state.queues) { index, queue ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+        if (query.isNotBlank()) {
+            EverythingSection(
+                results = state.everything,
+                expanded = everythingExpanded,
+                onToggle = { everythingExpanded = !everythingExpanded },
+                onSeeAll = { seeAllGroup = it },
+                onSong = { track -> viewModel.playTracks(listOf(track)) },
+                onAlbum = { album -> viewModel.playTracks(viewModel.tracksInAlbum(album.albumId)) },
+                onArtist = { artist -> viewModel.playTracks(viewModel.tracksByArtist(artist.name)) },
+                onAlbumArtist = { artist -> viewModel.playTracks(viewModel.tracksByAlbumArtist(artist.name)) },
+                onFolder = { folder -> viewModel.playTracks(viewModel.tracksInFolder(folder.path)) },
+                onPlaylist = { playlist -> viewModel.playTracks(viewModel.tracksByIds(playlist.trackIds)) },
+                onAudiobook = { book -> viewModel.playAudiobook(book, resume = true) },
+            )
+            Text("In Queues", modifier = Modifier.padding(layout.screenPadding.dp))
+            if (visibleQueues.isEmpty()) Text("No matches in this list", modifier = Modifier.padding(layout.screenPadding.dp))
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            itemsIndexed(visibleQueues) { index, queue ->
                 val active = queue.id == state.activeQueue?.id
                 Column(
                     Modifier
@@ -95,7 +151,10 @@ fun QueuesScreen(
                     }
                 }
             }
-            val activeTracks = viewModel.tracksByIds(state.activeQueue?.trackIds.orEmpty())
+            val activeTracks = viewModel.tracksByIds(state.activeQueue?.trackIds.orEmpty()).let { tracks ->
+                if (normalizedQuery.isEmpty()) tracks
+                else tracks.filter { app.cadence.player.domain.ListSearch.matchesSong(normalizedQuery, it) }
+            }
             item {
                 Text(
                     "Now in ${state.activeQueue?.name ?: "queue"}",
@@ -130,6 +189,22 @@ fun QueuesScreen(
                     TextButton(onClick = { viewModel.removeQueueTrack(index) }) { Text("Remove") }
                 }
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (searchOpen || query.isNotBlank()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    label = { Text("Search") },
+                )
+            } else {
+                IconButton(onClick = { searchOpen = true }) {
+                    Icon(Icons.Rounded.Search, contentDescription = "Search")
+                }
+            }
+        }
         }
     }
     if (creating || renamingId != null) {

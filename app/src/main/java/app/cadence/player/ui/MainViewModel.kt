@@ -15,6 +15,7 @@ import app.cadence.player.domain.AudiobookProgress
 import app.cadence.player.domain.AbRepeatState
 import app.cadence.player.domain.Destination
 import app.cadence.player.domain.DestinationOrder
+import app.cadence.player.domain.EverythingResults
 import app.cadence.player.domain.FolderBrowseMode
 import app.cadence.player.domain.FolderPaths
 import app.cadence.player.domain.LibraryIndex
@@ -70,6 +71,7 @@ data class LibraryUiState(
     val settings: CadenceSettings = CadenceSettings(),
     val searchQuery: String = "",
     val searchResults: SearchResults = SearchResults(),
+    val everything: EverythingResults = EverythingResults(),
     val lyrics: LrcDocument = LrcDocument(emptyList(), synced = false),
     val lyricsOffsetMs: Long = 0L,
     val selectedIds: Set<Long> = emptySet(),
@@ -96,6 +98,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val searchQuery = MutableStateFlow("")
     private val songSearchIndex = MutableStateFlow(SearchIndex())
     private val searchResults = MutableStateFlow(SearchResults())
+    private val everything = MutableStateFlow(EverythingResults())
     private val lyrics = MutableStateFlow(LrcDocument(emptyList(), synced = false))
     private val lyricsOffset = MutableStateFlow(0L)
     private val selectedIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -116,7 +119,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         combine(
             combine(container.library.tracks, container.library.scanning, container.library.favorites) { t, s, f -> Triple(t, s, f) },
             combine(container.queues.queues, container.queues.active, container.playback.state) { q, a, n -> Triple(q, a, n) },
-            combine(searchQuery, searchResults, lyrics, lyricsOffset) { q, results, l, o -> SearchLyrics(q, results, l, o) },
+            combine(searchQuery, searchResults, everything, lyrics, lyricsOffset) { q, results, all, l, o ->
+                SearchBundle(q, results, all, l, o)
+            },
             combine(selectedIds, selectionMode, message) { s, m, msg -> Triple(s, m, msg) },
             combine(settingsState, pendingWrite, abRepeat, libraryIndex, container.library.playlists) { set, pending, ab, index, lists ->
                 ExtraUi(set, pending, ab, index, lists)
@@ -144,6 +149,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 settings = extra.settings,
                 searchQuery = search.query,
                 searchResults = search.results,
+                everything = search.everything,
                 lyrics = search.lyrics,
                 lyricsOffsetMs = search.offset,
                 selectedIds = selection.first,
@@ -230,18 +236,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
         }
         viewModelScope.launch {
-            searchQuery
-                .debounce(QueryDebounce.DELAY_MS)
-                .distinctUntilChanged()
-                .collectLatest { query ->
+            searchQuery.collectLatest { query ->
                     if (query.isBlank()) {
                         searchResults.value = SearchResults()
+                        everything.value = EverythingResults()
                     } else {
                         val index = songSearchIndex.value
-                        val songs = withContext(Dispatchers.Default) {
-                            index.filterSongs(ListSearch.normalize(query))
+                        val library = libraryIndex.value
+                        val settings = settingsState.value
+                        val built = withContext(Dispatchers.Default) {
+                            val normalized = ListSearch.normalize(query)
+                            val songs = index.filterSongs(normalized)
+                            val indexed = library.withAllTabs()
+                            val books = AudiobookCatalog.books(
+                                container.library.tracks.value,
+                                settings.audiobookFolders,
+                                settings.audiobookFiles,
+                            )
+                            songs to EverythingResults.build(
+                                normalizedQuery = normalized,
+                                songs = songs,
+                                albums = indexed.albums,
+                                artists = indexed.artists,
+                                albumArtists = indexed.albumArtists,
+                                folders = indexed.folders,
+                                playlists = container.library.playlists.value,
+                                audiobooks = books,
+                            )
                         }
-                        searchResults.value = SearchResults(songs = songs)
+                        searchResults.value = SearchResults(songs = built.first)
+                        everything.value = built.second
                     }
                 }
         }
@@ -828,9 +852,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 }
 
-private data class SearchLyrics(
+private data class SearchBundle(
     val query: String,
     val results: SearchResults,
+    val everything: EverythingResults,
     val lyrics: LrcDocument,
     val offset: Long,
 )
