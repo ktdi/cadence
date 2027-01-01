@@ -106,6 +106,7 @@ import app.cadence.player.domain.ListSearch
 import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.StorageLabels
 import app.cadence.player.domain.SmartPlaylistKind
+import app.cadence.player.domain.QueueSnapshot
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
@@ -134,6 +135,7 @@ fun LibraryScreen(
     val selectedTab = state.settings.libraryTabs.resolveActive(state.selectedLibraryTab)
     var detailTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var detailTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var detailQueueId by rememberSaveable { mutableStateOf<Long?>(null) }
     var detailGroupedByAlbum by rememberSaveable { mutableStateOf(false) }
     var detailFromAlbumArtist by rememberSaveable { mutableStateOf(false) }
     var expandedAlbums by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -206,6 +208,7 @@ fun LibraryScreen(
             showFolderFilters -> onShowFolderFilters(false)
             detailTitle != null -> {
                 detailTitle = null
+                detailQueueId = null
                 detailGroupedByAlbum = false
                 detailFromAlbumArtist = false
                 expandedAlbums = emptyList()
@@ -293,12 +296,19 @@ fun LibraryScreen(
                 showBack = true,
                 onBack = {
                     detailTitle = null
+                    detailQueueId = null
                     detailGroupedByAlbum = false
                     detailFromAlbumArtist = false
                     expandedAlbums = emptyList()
                 },
-                onPlay = { viewModel.playTracks(detailTracks) },
-                onShuffle = { viewModel.shuffleTracks(detailTracks) },
+                onPlay = {
+                    val queueId = detailQueueId
+                    if (queueId != null) viewModel.playExistingQueue(queueId) else viewModel.playTracks(detailTracks)
+                },
+                onShuffle = {
+                    val queueId = detailQueueId
+                    if (queueId != null) viewModel.playExistingQueue(queueId, shuffle = true) else viewModel.shuffleTracks(detailTracks)
+                },
             )
             if (detailTracks.isEmpty()) {
                 EmptyLibraryMessage("No songs in this folder")
@@ -317,7 +327,7 @@ fun LibraryScreen(
                     onEditTags = onEditTags,
                 )
             } else {
-                TrackList(detailTracks, state, viewModel, onEditTags)
+                TrackList(detailTracks, state, viewModel, onEditTags, queueId = detailQueueId)
             }
             }
             if (playerBar != null) {
@@ -359,6 +369,7 @@ fun LibraryScreen(
                     onOpenTracks = { title, tracks ->
                         detailTitle = title
                         detailTracks = tracks
+                        detailQueueId = null
                         detailGroupedByAlbum = false
                     },
                 )
@@ -369,6 +380,7 @@ fun LibraryScreen(
                     ) { album ->
                         detailTitle = album.name
                         detailTracks = viewModel.tracksInAlbum(album.albumId)
+                        detailQueueId = null
                         detailGroupedByAlbum = false
                     }
                 }
@@ -379,6 +391,7 @@ fun LibraryScreen(
                     ) { artist ->
                         detailTitle = artist.name
                         detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByArtist(artist.name))
+                        detailQueueId = null
                         detailGroupedByAlbum = true
                         detailFromAlbumArtist = false
                         expandedAlbums = emptyList()
@@ -391,6 +404,7 @@ fun LibraryScreen(
                     ) { artist ->
                         detailTitle = artist.name
                         detailTracks = ArtistAlbumGrouping.playbackOrder(viewModel.tracksByAlbumArtist(artist.name))
+                        detailQueueId = null
                         detailGroupedByAlbum = true
                         detailFromAlbumArtist = true
                         expandedAlbums = emptyList()
@@ -403,14 +417,27 @@ fun LibraryScreen(
                     ) { genre ->
                         detailTitle = genre.name
                         detailTracks = viewModel.tracksByGenre(genre.name)
+                        detailQueueId = null
                         detailGroupedByAlbum = false
                     }
                 }
-                LibraryTab.PLAYLISTS -> PlaylistPane(state, viewModel, appliedQuery) { title, tracks ->
-                    detailTitle = title
-                    detailTracks = tracks
-                    detailGroupedByAlbum = false
-                }
+                LibraryTab.PLAYLISTS -> PlaylistPane(
+                    state = state,
+                    viewModel = viewModel,
+                    query = appliedQuery,
+                    onOpen = { title, tracks ->
+                        detailTitle = title
+                        detailTracks = tracks
+                        detailQueueId = null
+                        detailGroupedByAlbum = false
+                    },
+                    onOpenQueue = { queue ->
+                        detailTitle = queue.name
+                        detailTracks = viewModel.tracksByIds(queue.trackIds)
+                        detailQueueId = queue.id
+                        detailGroupedByAlbum = false
+                    },
+                )
             }
         }
         }
@@ -635,6 +662,7 @@ private fun TrackList(
     state: LibraryUiState,
     viewModel: MainViewModel,
     onEditTags: (List<Track>) -> Unit,
+    queueId: Long? = null,
 ) {
     val layout = LocalCadenceLayout.current
     LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
@@ -646,7 +674,13 @@ private fun TrackList(
                 favorite = track.id in state.favorites,
                 queues = state.queues,
                 onClick = {
-                    if (state.selectionMode) viewModel.toggleSelected(track.id) else viewModel.playTracks(tracks, index)
+                    if (state.selectionMode) {
+                        viewModel.toggleSelected(track.id)
+                    } else if (queueId != null) {
+                        viewModel.playExistingQueue(queueId, index)
+                    } else {
+                        viewModel.playTracks(tracks, index)
+                    }
                 },
                 onLongClick = { viewModel.enterSelection(track.id) },
                 onPlayNext = { viewModel.playNext(listOf(track)) },
@@ -1379,6 +1413,7 @@ private fun PlaylistPane(
     viewModel: MainViewModel,
     query: String,
     onOpen: (String, List<Track>) -> Unit,
+    onOpenQueue: (QueueSnapshot) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
     val smartKinds = remember(query) {
@@ -1391,7 +1426,11 @@ private fun PlaylistPane(
         if (query.isEmpty()) state.playlists
         else state.playlists.filter { ListSearch.matchesName(query, it.name) }
     }
-    if (query.isNotEmpty() && smartKinds.isEmpty() && playlists.isEmpty()) {
+    val queues = remember(state.queues, query) {
+        if (query.isEmpty()) state.queues
+        else state.queues.filter { ListSearch.matchesName(query, it.name) }
+    }
+    if (query.isNotEmpty() && smartKinds.isEmpty() && playlists.isEmpty() && queues.isEmpty()) {
         EmptyLibraryMessage("No matches")
         return
     }
@@ -1417,6 +1456,45 @@ private fun PlaylistPane(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (queues.isNotEmpty() || query.isEmpty()) {
+            item {
+                Text(
+                    "Queues",
+                    modifier = Modifier.padding(layout.screenPadding.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+        }
+        items(queues, key = { "queue-${it.id}" }) { queue ->
+            val tracks = remember(queue.trackIds, state.tracks) { viewModel.tracksByIds(queue.trackIds) }
+            val active = queue.id == state.activeQueue?.id
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenQueue(queue) }
+                    .padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
+            ) {
+                AlbumArt(tracks.firstOrNull(), Modifier.size(layout.trackArtSize.dp), corner = layout.trackArtCorner.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        queue.name,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text("${queue.trackIds.size} tracks", style = MaterialTheme.typography.bodySmall)
+                }
+                Icon(
+                    CadenceIcons.QueueMusic,
+                    contentDescription = "Queue",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
         if (playlists.isNotEmpty() || query.isEmpty()) {
             item {
                 Text(
@@ -1427,12 +1505,16 @@ private fun PlaylistPane(
             }
         }
         items(playlists, key = { it.id }) { playlist ->
+            val tracks = remember(playlist.trackIds, state.tracks) { viewModel.tracksByIds(playlist.trackIds) }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { onOpen(playlist.name, viewModel.tracksByIds(playlist.trackIds)) }
+                    .clickable { onOpen(playlist.name, tracks) }
                     .padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (layout.isCompact) 8.dp else 12.dp),
             ) {
+                AlbumArt(tracks.firstOrNull(), Modifier.size(layout.trackArtSize.dp), corner = layout.trackArtCorner.dp)
                 Column(Modifier.weight(1f)) {
                     Text(playlist.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${playlist.trackIds.size} tracks", style = MaterialTheme.typography.bodySmall)

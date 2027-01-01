@@ -17,6 +17,8 @@ import app.cadence.player.domain.DestinationOrder
 import app.cadence.player.domain.DestinationOrderCodec
 import app.cadence.player.domain.LibraryTabCodec
 import app.cadence.player.domain.LibraryTabLayout
+import app.cadence.player.domain.NavBarOrder
+import app.cadence.player.domain.NavBarOrderCodec
 import app.cadence.player.domain.LibraryTabPosition
 import app.cadence.player.domain.LibraryTabPositionSetting
 import app.cadence.player.domain.ThemeMode
@@ -50,6 +52,7 @@ data class CadenceSettings(
     val activeQueueId: Long = -1L,
     val libraryTabs: LibraryTabLayout = LibraryTabLayout(),
     val destinationOrder: DestinationOrder = DestinationOrder(),
+    val navBarOrder: NavBarOrder = NavBarOrder(),
     val libraryBrowseLayouts: LibraryBrowseLayouts = LibraryBrowseLayouts(),
     val libraryTabPosition: LibraryTabPosition = LibraryTabPosition.TOP,
 )
@@ -87,6 +90,7 @@ class UserPreferences(private val context: Context) {
         val libraryTabPosition = stringPreferencesKey("library_tab_position")
         val destinationOrder = stringPreferencesKey("destination_order")
         val hiddenDestinations = stringPreferencesKey("hidden_destinations")
+        val navBarOrder = stringPreferencesKey("nav_bar_order")
     }
 
     val settings: Flow<CadenceSettings> = context.dataStore.data.map { prefs -> prefs.toSettings() }
@@ -97,7 +101,11 @@ class UserPreferences(private val context: Context) {
                 settings.copy(
                     libraryTabs = settings.libraryTabs.normalized(),
                     destinationOrder = settings.destinationOrder.normalized(),
-                )
+                ).let { normalized ->
+                    normalized.copy(
+                        navBarOrder = normalized.navBarOrder.normalized(normalized.libraryTabs, normalized.destinationOrder),
+                    )
+                }
             }
             prefs[Keys.theme] = next.themeMode.name
             prefs[Keys.dynamic] = next.dynamicColor
@@ -130,6 +138,7 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.libraryTabPosition] = next.libraryTabPosition.name
             prefs[Keys.destinationOrder] = DestinationOrderCodec.encode(next.destinationOrder)
             prefs[Keys.hiddenDestinations] = DestinationOrderCodec.encodeHidden(next.destinationOrder.hidden)
+            prefs[Keys.navBarOrder] = NavBarOrderCodec.encode(next.navBarOrder)
         }
     }
 
@@ -166,7 +175,11 @@ class UserPreferences(private val context: Context) {
         ),
         libraryTabPosition = LibraryTabPositionSetting.parse(this[Keys.libraryTabPosition]),
         destinationOrder = DestinationOrder.fromStored(this[Keys.destinationOrder], this[Keys.hiddenDestinations]),
-    )
+    ).let { settings ->
+        settings.copy(
+            navBarOrder = NavBarOrder.fromStored(this[Keys.navBarOrder], settings.libraryTabs, settings.destinationOrder),
+        )
+    }
 
     private fun String?.toHeadset(default: HeadsetAction): HeadsetAction =
         this?.let { runCatching { HeadsetAction.valueOf(it) }.getOrNull() } ?: default

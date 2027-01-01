@@ -16,6 +16,7 @@ import app.cadence.player.domain.LibraryIndex
 import app.cadence.player.domain.LibraryOrganizer
 import app.cadence.player.domain.LibraryTab
 import app.cadence.player.domain.LibraryTabLayout
+import app.cadence.player.domain.NavBarOrder
 import app.cadence.player.domain.LrcDocument
 import app.cadence.player.domain.M3uCodec
 import app.cadence.player.domain.PlaybackUiPolicy
@@ -500,6 +501,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setNavBarOrder(visibleOrder: List<String>) {
+        updateSettings { settings ->
+            settings.copy(
+                navBarOrder = settings.navBarOrder.reorderShown(
+                    visibleOrder,
+                    visibleOrder.toSet(),
+                    settings.libraryTabs,
+                    settings.destinationOrder,
+                ),
+            )
+        }
+    }
+
+    fun playExistingQueue(id: Long, startIndex: Int = 0, shuffle: Boolean = false) {
+        viewModelScope.launch {
+            container.queues.mutate {
+                switchQueue(id)
+                if (shuffle && !active().shuffleEnabled) setShuffle(true)
+                setCurrentIndex(startIndex)
+            }
+            val empty = container.queues.snapshot().trackIds.isEmpty()
+            container.playback.reloadQueue(play = !empty)
+        }
+    }
+
     fun setDestinationVisible(destination: Destination, visible: Boolean) {
         updateSettings { settings ->
             settings.copy(destinationOrder = settings.destinationOrder.setVisible(destination, visible))
@@ -508,7 +534,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetLibraryTabs() {
         updateLibraryTabs { it.reset() }
-        updateSettings { settings -> settings.copy(destinationOrder = DestinationOrder()) }
+        updateSettings { settings ->
+            settings.copy(destinationOrder = DestinationOrder(), navBarOrder = NavBarOrder())
+        }
     }
 
     private fun updateLibraryTabs(transform: (LibraryTabLayout) -> LibraryTabLayout) {

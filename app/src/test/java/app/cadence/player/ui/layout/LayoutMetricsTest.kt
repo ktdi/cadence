@@ -121,10 +121,8 @@ class LayoutMetricsTest {
             assertThat(metrics.floatingNavListClearance).isGreaterThan(0f)
         }
         assertThat(landscape.floatingNavColumnHeight).isLessThan(landscape.heightDp)
-        assertThat(threeInch.libraryTabsOnBottom(280f, tabCount = 7)).isLessThan(7)
-        assertThat(landscape.libraryTabsOnBottom(640f, tabCount = 7)).isEqualTo(7)
-        assertThat(threeInch.libraryTabsOnBottom(280f, tabCount = 7) + 4)
-            .isAtMost(threeInch.bottomIconCapacity(280f) + 1)
+        assertThat(threeInch.bottomIconCapacity(280f)).isLessThan(7 + 4)
+        assertThat(landscape.bottomIconCapacity(640f)).isAtLeast(7)
     }
 
     @Test

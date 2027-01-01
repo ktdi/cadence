@@ -15,6 +15,7 @@ import app.cadence.player.data.prefs.UserPreferences
 import app.cadence.player.domain.DestinationOrder
 import app.cadence.player.domain.LibraryBrowseLayouts
 import app.cadence.player.domain.LibraryTabLayout
+import app.cadence.player.domain.NavBarOrder
 import app.cadence.player.domain.LibraryTabPositionSetting
 import app.cadence.player.domain.RepeatMode
 import kotlinx.coroutines.Dispatchers
@@ -242,6 +243,7 @@ object SettingsBackupCodec {
             .put("libraryTabPosition", settings.libraryTabPosition.name)
             .put("destinationOrder", JSONArray(settings.destinationOrder.normalized().order.map { it.name }))
             .put("hiddenDestinations", JSONArray(settings.destinationOrder.normalized().hidden.map { it.name }))
+            .put("navBarOrder", JSONArray(settings.navBarOrder.normalized(settings.libraryTabs, settings.destinationOrder).order))
     }
 
     fun apply(current: CadenceSettings, obj: JSONObject): CadenceSettings {
@@ -287,7 +289,19 @@ object SettingsBackupCodec {
                 raw = obj.optString("libraryTabPosition").takeIf { obj.has("libraryTabPosition") },
                 present = obj.has("libraryTabPosition"),
             ),
-        )
+        ).let { restored ->
+            restored.copy(
+                navBarOrder = if (obj.has("navBarOrder")) {
+                    NavBarOrder.fromStored(
+                        obj.optJSONArray("navBarOrder")?.toStringList()?.joinToString(","),
+                        restored.libraryTabs,
+                        restored.destinationOrder,
+                    )
+                } else {
+                    NavBarOrder.migrated(restored.libraryTabs, restored.destinationOrder)
+                },
+            )
+        }
     }
 
     private fun JSONArray.toStringList(): List<String> = buildList {
