@@ -58,6 +58,7 @@ data class CadenceSettings(
     val libraryTabPosition: LibraryTabPosition = LibraryTabPosition.TOP,
     val audiobookFolders: Set<String> = emptySet(),
     val hideAudiobooksFromLibrary: Boolean = true,
+    val audiobookFiles: Set<String> = emptySet(),
 )
 
 class UserPreferences(private val context: Context) {
@@ -97,6 +98,7 @@ class UserPreferences(private val context: Context) {
         val navVisibilityDefaults = booleanPreferencesKey("nav_visibility_defaults")
         val audiobookFolders = stringSetPreferencesKey("audiobook_folders")
         val hideAudiobooks = booleanPreferencesKey("hide_audiobooks")
+        val audiobookFiles = stringSetPreferencesKey("audiobook_files")
     }
 
     val settings: Flow<CadenceSettings> = context.dataStore.data.map { prefs -> prefs.toSettings() }
@@ -148,6 +150,7 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.navVisibilityDefaults] = true
             prefs[Keys.audiobookFolders] = next.audiobookFolders
             prefs[Keys.hideAudiobooks] = next.hideAudiobooksFromLibrary
+            prefs[Keys.audiobookFiles] = next.audiobookFiles
         }
     }
 
@@ -189,6 +192,7 @@ class UserPreferences(private val context: Context) {
         libraryTabPosition = LibraryTabPositionSetting.parse(this[Keys.libraryTabPosition]),
         audiobookFolders = this[Keys.audiobookFolders] ?: emptySet(),
         hideAudiobooksFromLibrary = this[Keys.hideAudiobooks] ?: true,
+        audiobookFiles = this[Keys.audiobookFiles] ?: emptySet(),
         destinationOrder = if (this[Keys.navVisibilityDefaults] != true && this[Keys.hiddenDestinations].isNullOrBlank()) {
             DestinationOrder.fromStored(this[Keys.destinationOrder], null)
         } else {

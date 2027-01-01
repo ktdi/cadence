@@ -106,7 +106,7 @@ fun AudiobookFolderScreen(
                 )
             }
         }
-        if (chosen.isNotEmpty()) {
+        if (chosen.isNotEmpty() || state.settings.audiobookFiles.isNotEmpty()) {
             Column(Modifier.padding(horizontal = layout.screenPadding.dp, vertical = 4.dp)) {
                 Text("Chosen folders", style = MaterialTheme.typography.labelLarge)
                 chosen.sorted().forEach { folder ->
@@ -119,6 +119,25 @@ fun AudiobookFolderScreen(
                             style = MaterialTheme.typography.bodySmall,
                         )
                         TextButton(onClick = { viewModel.setAudiobookFolder(folder, false) }) { Text("×") }
+                    }
+                }
+                if (state.settings.audiobookFiles.isNotEmpty()) {
+                    Text("Added files", style = MaterialTheme.typography.labelLarge)
+                    state.settings.audiobookFiles.sorted().forEach { file ->
+                        val track = state.tracks.firstOrNull { AudiobookCatalog.fileKey(it) == file || it.id.toString() == file }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                track?.title?.ifBlank { file.substringAfterLast('/') } ?: file.substringAfterLast('/'),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            TextButton(onClick = {
+                                if (track != null) viewModel.setAudiobookFile(track, false)
+                                else viewModel.updateSettings { it.copy(audiobookFiles = it.audiobookFiles - file) }
+                            }) { Text("×") }
+                        }
                     }
                 }
             }

@@ -63,6 +63,25 @@ class AudiobookCatalogTest {
     }
 
     @Test
+    fun individuallyAddedFilesBecomeSingleChapterBooksAndCanBeHidden() {
+        val single = track(9, "/music", "Song", "Spoken chapter", file = "talk.mp3")
+        val other = track(2, "/music", "Song", "Song", file = "song.mp3")
+        val files = setOf(AudiobookCatalog.fileKey(single))
+        val books = AudiobookCatalog.books(listOf(single, other), emptySet(), files)
+        assertThat(books).hasSize(1)
+        assertThat(books.single().title).isEqualTo("Spoken chapter")
+        assertThat(books.single().author).isEqualTo("Author")
+        assertThat(books.single().chapters.map { it.id }).containsExactly(9L)
+        val progress = AudiobookProgress(books.single().id, trackId = 9, positionMs = 4_000)
+        assertThat(AudiobookCatalog.resume(books.single().chapters, progress)).isEqualTo(0 to 4_000L)
+        assertThat(AudiobookCatalog.musicTracks(listOf(single, other), emptySet(), hide = true, files = files).map { it.id })
+            .containsExactly(2L)
+        val inside = track(3, "/books/One", "One", "Chapter", file = "1.mp3")
+        assertThat(AudiobookCatalog.books(listOf(inside), setOf("/books"), setOf(AudiobookCatalog.fileKey(inside))).map { it.id })
+            .doesNotContain("file:${AudiobookCatalog.fileKey(inside)}")
+    }
+
+    @Test
     fun hiddenAudiobooksLeaveTheMusicLibraryButStayInFolders() {
         val tracks = listOf(
             track(1, "/books/One", "One", "A", file = "1.mp3"),

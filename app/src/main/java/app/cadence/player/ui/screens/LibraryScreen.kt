@@ -143,6 +143,7 @@ fun LibraryScreen(
     var detailTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var detailQueueId by rememberSaveable { mutableStateOf<Long?>(null) }
     var detailAudiobook by remember { mutableStateOf<app.cadence.player.domain.Audiobook?>(null) }
+    var detailFromFolder by rememberSaveable { mutableStateOf(false) }
     var detailGroupedByAlbum by rememberSaveable { mutableStateOf(false) }
     var detailFromAlbumArtist by rememberSaveable { mutableStateOf(false) }
     var expandedAlbums by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -355,6 +356,7 @@ fun LibraryScreen(
                     onEditTags,
                     queueId = detailQueueId,
                     audiobook = detailAudiobook,
+                    folderAudiobooks = detailFromFolder,
                 )
             }
             }
@@ -398,6 +400,7 @@ fun LibraryScreen(
                         detailTitle = title
                         detailTracks = tracks
                         detailQueueId = null
+                        detailFromFolder = true
                         detailGroupedByAlbum = false
                     },
                 )
@@ -707,6 +710,7 @@ private fun TrackList(
     onEditTags: (List<Track>) -> Unit,
     queueId: Long? = null,
     audiobook: app.cadence.player.domain.Audiobook? = null,
+    folderAudiobooks: Boolean = false,
 ) {
     val layout = LocalCadenceLayout.current
     LazyColumn(contentPadding = PaddingValues(bottom = listBottomClearance(LocalBottomChrome.current))) {
@@ -734,6 +738,11 @@ private fun TrackList(
                 onSendToQueue = { viewModel.sendToQueue(it, listOf(track)) },
                 onFavorite = { viewModel.toggleFavorite(track.id) },
                 onEditTags = { onEditTags(listOf(track)) },
+                audiobookAction = if (folderAudiobooks) folderAudiobookLabel(track, state) else null,
+                audiobookEnabled = !AudiobookCatalog.insideChosenFolder(track, state.settings.audiobookFolders),
+                onAudiobookAction = {
+                    viewModel.setAudiobookFile(track, AudiobookCatalog.fileKey(track) !in state.settings.audiobookFiles)
+                },
             )
         }
     }
@@ -1299,6 +1308,11 @@ private fun FolderPane(
                             onSendToQueue = { viewModel.sendToQueue(it, listOf(track)) },
                             onFavorite = { viewModel.toggleFavorite(track.id) },
                             onEditTags = { onEditTags(listOf(track)) },
+                            audiobookAction = folderAudiobookLabel(track, state),
+                            audiobookEnabled = !AudiobookCatalog.insideChosenFolder(track, state.settings.audiobookFolders),
+                            onAudiobookAction = {
+                                viewModel.setAudiobookFile(track, AudiobookCatalog.fileKey(track) !in state.settings.audiobookFiles)
+                            },
                         )
                     }
                 }
@@ -1450,6 +1464,12 @@ private fun FolderPlaybackBar(
         TextButton(onClick = onPlay, enabled = tracks.isNotEmpty()) { Text(playLabel) }
         TextButton(onClick = onShuffle, enabled = tracks.isNotEmpty()) { Text(shuffleLabel) }
     }
+}
+
+private fun folderAudiobookLabel(track: Track, state: LibraryUiState): String = when {
+    AudiobookCatalog.insideChosenFolder(track, state.settings.audiobookFolders) -> "Already in audiobooks"
+    AudiobookCatalog.fileKey(track) in state.settings.audiobookFiles -> "Remove from audiobooks"
+    else -> "Add to audiobooks"
 }
 
 @Composable
@@ -1615,9 +1635,9 @@ private fun AudiobooksPane(
     onOpen: (app.cadence.player.domain.Audiobook) -> Unit,
 ) {
     val layout = LocalCadenceLayout.current
-    if (state.settings.audiobookFolders.isEmpty()) {
+    if (state.settings.audiobookFolders.isEmpty() && state.settings.audiobookFiles.isEmpty()) {
         Column(Modifier.padding(layout.screenPadding.dp)) {
-            EmptyLibraryMessage("Choose an audiobook folder to see books here.")
+            EmptyLibraryMessage("Choose an audiobook folder, or long-press a file in Folders, to see books here.")
             TextButton(onClick = onChooseFolders) { Text("Choose audiobook folder") }
         }
         return

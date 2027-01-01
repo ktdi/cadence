@@ -122,8 +122,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     library.first,
                     extra.settings.audiobookFolders,
                     extra.settings.hideAudiobooksFromLibrary,
+                    extra.settings.audiobookFiles,
                 ),
-                audiobooks = AudiobookCatalog.books(library.first, extra.settings.audiobookFolders),
+                audiobooks = AudiobookCatalog.books(
+                    library.first,
+                    extra.settings.audiobookFolders,
+                    extra.settings.audiobookFiles,
+                ),
                 audiobookProgress = audiobookProgress.value,
                 scanning = library.second,
                 favorites = library.third,
@@ -167,6 +172,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 settingsState.value = settings
                 selectedLibraryTab.value = settings.libraryTabs.resolveActive(selectedLibraryTab.value)
                 if (previous.audiobookFolders != settings.audiobookFolders ||
+                    previous.audiobookFiles != settings.audiobookFiles ||
                     previous.hideAudiobooksFromLibrary != settings.hideAudiobooksFromLibrary
                 ) {
                     rebuildIndex(container.library.tracks.value)
@@ -216,6 +222,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             tracks,
                             settings.audiobookFolders,
                             settings.hideAudiobooksFromLibrary,
+                            settings.audiobookFiles,
                         )
                         withContext(Dispatchers.Default) { LibraryOrganizer.search(music, query) }
                     }
@@ -564,6 +571,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAudiobookFile(track: Track, enabled: Boolean) {
+        val key = AudiobookCatalog.fileKey(track)
+        if (key.isBlank()) return
+        updateSettings { settings ->
+            val next = if (enabled) settings.audiobookFiles + key else settings.audiobookFiles - key - track.id.toString()
+            settings.copy(audiobookFiles = next)
+        }
+    }
+
     fun setAudiobookFolder(path: String, enabled: Boolean) {
         val normalized = FolderPaths.normalize(path)
         if (normalized.isEmpty()) return
@@ -609,7 +625,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun musicTracksFor(tracks: List<Track>): List<Track> {
         val settings = settingsState.value
-        return AudiobookCatalog.musicTracks(tracks, settings.audiobookFolders, settings.hideAudiobooksFromLibrary)
+        return AudiobookCatalog.musicTracks(
+            tracks,
+            settings.audiobookFolders,
+            settings.hideAudiobooksFromLibrary,
+            settings.audiobookFiles,
+        )
     }
 
     private suspend fun rebuildIndex(tracks: List<Track>) {

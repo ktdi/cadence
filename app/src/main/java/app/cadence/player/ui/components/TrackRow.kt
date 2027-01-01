@@ -49,6 +49,9 @@ fun TrackRow(
     onSendToQueue: (Long) -> Unit,
     onFavorite: () -> Unit,
     onEditTags: () -> Unit,
+    audiobookAction: String? = null,
+    audiobookEnabled: Boolean = true,
+    onAudiobookAction: (() -> Unit)? = null,
 ) {
     val layout = LocalCadenceLayout.current
     var menu by remember { mutableStateOf(false) }
@@ -57,7 +60,12 @@ fun TrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    if (audiobookAction != null) menu = true else onLongClick()
+                },
+            )
             .padding(horizontal = layout.listHorizontalPadding.dp, vertical = layout.listVerticalPadding.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -104,6 +112,16 @@ fun TrackRow(
                 DropdownMenuItem(text = { Text("Send to another queue") }, onClick = { menu = false; sendMenu = true })
                 DropdownMenuItem(text = { Text(if (favorite) "Remove favorite" else "Favorite") }, onClick = { menu = false; onFavorite() })
                 DropdownMenuItem(text = { Text("Edit tags") }, onClick = { menu = false; onEditTags() })
+                if (audiobookAction != null) {
+                    DropdownMenuItem(
+                        text = { Text(audiobookAction) },
+                        enabled = audiobookEnabled,
+                        onClick = {
+                            menu = false
+                            onAudiobookAction?.invoke()
+                        },
+                    )
+                }
             }
             DropdownMenu(expanded = sendMenu, onDismissRequest = { sendMenu = false }) {
                 queues.forEach { queue ->

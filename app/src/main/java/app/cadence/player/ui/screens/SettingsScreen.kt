@@ -123,6 +123,23 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+        if (state.settings.audiobookFiles.isNotEmpty()) {
+            Text("Added files", style = MaterialTheme.typography.labelLarge)
+            state.settings.audiobookFiles.sorted().forEach { file ->
+                val track = state.tracks.firstOrNull { app.cadence.player.domain.AudiobookCatalog.fileKey(it) == file }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        track?.title?.ifBlank { file.substringAfterLast('/') } ?: file.substringAfterLast('/'),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(onClick = {
+                        viewModel.updateSettings { it.copy(audiobookFiles = it.audiobookFiles - file) }
+                    }) { Text("Remove") }
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Hide audiobooks from music library", modifier = Modifier.weight(1f))
             Switch(

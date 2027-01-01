@@ -20,19 +20,33 @@ data class AudiobookProgress(
 object AudiobookCatalog {
     const val QUEUE_NAME = "Audiobook"
 
-    fun isAudiobookTrack(track: Track, folders: Set<String>): Boolean {
+    fun isAudiobookTrack(track: Track, folders: Set<String>, files: Set<String> = emptySet()): Boolean {
+        if (fileKey(track) in files || track.id.toString() in files) return true
         if (folders.isEmpty()) return false
         val path = FolderPaths.normalize(track.folderPath)
         return folders.any { FolderPaths.isSameOrDescendant(it, path) }
     }
 
-    fun musicTracks(tracks: List<Track>, folders: Set<String>, hide: Boolean): List<Track> {
-        if (!hide || folders.isEmpty()) return tracks
-        return tracks.filterNot { isAudiobookTrack(it, folders) }
+    fun insideChosenFolder(track: Track, folders: Set<String>): Boolean {
+        if (folders.isEmpty()) return false
+        val path = FolderPaths.normalize(track.folderPath)
+        return folders.any { FolderPaths.isSameOrDescendant(it, path) }
     }
 
-    fun books(tracks: List<Track>, folders: Set<String>): List<Audiobook> {
-        if (folders.isEmpty()) return emptyList()
+    fun fileKey(track: Track): String = track.path.ifBlank { track.id.toString() }
+
+    fun musicTracks(
+        tracks: List<Track>,
+        folders: Set<String>,
+        hide: Boolean,
+        files: Set<String> = emptySet(),
+    ): List<Track> {
+        if (!hide || (folders.isEmpty() && files.isEmpty())) return tracks
+        return tracks.filterNot { isAudiobookTrack(it, folders, files) }
+    }
+
+    fun books(tracks: List<Track>, folders: Set<String>, files: Set<String> = emptySet()): List<Audiobook> {
+        if (folders.isEmpty() && files.isEmpty()) return emptyList()
         val roots = folders.map { FolderPaths.normalize(it) }.filter { it.isNotEmpty() }.distinct()
         val result = mutableListOf<Audiobook>()
         roots.forEach { root ->
@@ -59,6 +73,12 @@ object AudiobookCatalog {
                     result += book("file:${track.id}", track.title.ifBlank { track.path.substringAfterLast('/') }, listOf(track))
                 }
         }
+        tracks.filter { fileKey(it) in files || it.id.toString() in files }
+            .filterNot { insideChosenFolder(it, folders) }
+            .forEach { track ->
+                val title = track.title.ifBlank { track.path.substringAfterLast('/') }
+                result += book("file:${fileKey(track)}", title, listOf(track))
+            }
         return result.sortedBy { it.title.lowercase() }
     }
 
