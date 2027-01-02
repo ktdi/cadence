@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -124,10 +125,11 @@ fun NowPlayingScreen(
                         onHorizontalDrag = { _, amount -> drag += amount },
                     )
                 }
+            val panelsOpen = showSpeed || showSleep
             Column(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .then(if (panelsOpen) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                     .padding(
                         horizontal = metrics.nowPlayingHorizontalPadding.dp,
                         vertical = metrics.nowPlayingVerticalPadding.dp,
@@ -153,7 +155,13 @@ fun NowPlayingScreen(
                         modifier = Modifier.size(metrics.actionIconSize.dp),
                     ) { Icon(CadenceIcons.QueueMusic, contentDescription = "Queues", tint = Color.White) }
                 }
-                Spacer(Modifier.height(if (metrics.isCompact) 6.dp else 12.dp))
+                Spacer(Modifier.height(if (metrics.isCompact) 4.dp else 8.dp))
+                Column(
+                    Modifier
+                        .then(if (panelsOpen) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
                 if (metrics.useHorizontalNowPlaying) {
                     Row(
                         Modifier.fillMaxWidth(),
@@ -179,10 +187,10 @@ fun NowPlayingScreen(
                         onColors = { colors = it },
                         sizeHint = artSize,
                     )
-                    Spacer(Modifier.height(if (metrics.isCompact) 10.dp else 24.dp))
+                    Spacer(Modifier.height(if (metrics.isCompact) 6.dp else 16.dp))
                     TrackMeta(now.title, now.artist, now.album, compact = metrics.isCompact, centered = true)
                 }
-                Spacer(Modifier.height(if (metrics.isCompact) 8.dp else 16.dp))
+                }
                 NowPlayingSeekBar(
                     durationMs = app.cadence.player.domain.SeekDuration.resolve(
                         playerDurationMs = now.durationMs,
@@ -202,9 +210,12 @@ fun NowPlayingScreen(
                     )
                 }
                 if (state.activeQueue?.name == "Audiobook") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { viewModel.seekBy(-30_000) }) { Text("-30s", color = Color.White) }
-                        TextButton(onClick = { viewModel.seekBy(30_000) }) { Text("+30s", color = Color.White) }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        TextButton(onClick = { viewModel.seekBy(-30_000) }) { Text("-30s", color = Color.White, maxLines = 1) }
+                        TextButton(onClick = { viewModel.seekBy(30_000) }) { Text("+30s", color = Color.White, maxLines = 1) }
                     }
                 }
                 Row(
@@ -338,6 +349,7 @@ private fun NowPlayingSeekBar(
     var seekState by remember { mutableStateOf(SeekUiState()) }
     var showTimeDialog by remember { mutableStateOf(false) }
     var timeText by remember { mutableStateOf("") }
+    var timeTapBlockedUntil by remember { mutableLongStateOf(0L) }
     var barWidthPx by remember { mutableFloatStateOf(1f) }
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -414,6 +426,7 @@ private fun NowPlayingSeekBar(
                             seekState = SeekUiState.release(state, SystemClock.elapsedRealtime())
                             onSeek(state.dragPositionMs)
                         }
+                        timeTapBlockedUntil = SystemClock.elapsedRealtime() + 450L
                     }
                 },
                 ),
@@ -443,15 +456,22 @@ private fun NowPlayingSeekBar(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Spacer(Modifier.height(14.dp))
+        Row(
+            Modifier.fillMaxWidth().height(32.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 formatDuration(shownMs),
                 color = Color.White.copy(alpha = 0.8f),
                 style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.clickable {
-                    timeText = formatDuration(shownMs)
-                    showTimeDialog = true
-                },
+                modifier = Modifier
+                    .clickable(enabled = !seekState.dragging && SystemClock.elapsedRealtime() >= timeTapBlockedUntil) {
+                        timeText = formatDuration(shownMs)
+                        showTimeDialog = true
+                    }
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
             )
             Text(formatDuration(durationMs), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
         }

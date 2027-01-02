@@ -236,17 +236,17 @@ data class CadenceLayoutMetrics(
 
     val nowPlayingArtMin: Float
         get() = when (density) {
-            DensityTier.EXTRA_COMPACT -> 96f
-            DensityTier.COMPACT -> 128f
-            DensityTier.REGULAR -> 220f
+            DensityTier.EXTRA_COMPACT -> 84f
+            DensityTier.COMPACT -> 112f
+            DensityTier.REGULAR -> 196f
         }
 
     val nowPlayingArtMax: Float
         get() = when {
             useHorizontalNowPlaying -> 168f
-            density == DensityTier.EXTRA_COMPACT -> 188f
-            density == DensityTier.COMPACT -> 248f
-            else -> 340f
+            density == DensityTier.EXTRA_COMPACT -> 164f
+            density == DensityTier.COMPACT -> 216f
+            else -> 300f
         }
 
     val nowPlayingArtCorner: Float
@@ -311,7 +311,7 @@ data class CadenceLayoutMetrics(
             DensityTier.COMPACT -> 60f
             DensityTier.REGULAR -> 76f
         }
-        val seek = if (isCompact) 44f else 56f
+        val seek = if (isCompact) 84f else 96f
         val transport = playButtonSize + 8f
         val actions = actionIconSize + 4f
         val abRepeat = if (isCompact) 36f else 44f

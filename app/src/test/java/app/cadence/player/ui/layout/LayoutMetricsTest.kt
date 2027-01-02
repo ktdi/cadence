@@ -28,7 +28,7 @@ class LayoutMetricsTest {
         assertThat(metrics.widthTier).isEqualTo(WidthTier.REGULAR)
         assertThat(metrics.heightTier).isEqualTo(HeightTier.TALL)
         assertThat(metrics.density).isEqualTo(DensityTier.REGULAR)
-        assertThat(metrics.nowPlayingArtMax).isGreaterThan(300f)
+        assertThat(metrics.nowPlayingArtMax).isGreaterThan(280f)
         assertThat(metrics.showMiniPlayerOpenLabel).isTrue()
     }
 
@@ -74,7 +74,7 @@ class LayoutMetricsTest {
         val metrics = CadenceLayout.metrics(280f, 456f)
         assertThat(metrics.density).isEqualTo(DensityTier.EXTRA_COMPACT)
         assertThat(metrics.nowPlayingPortraitFits()).isTrue()
-        assertThat(metrics.nowPlayingArtSizeDp()).isAtLeast(96f)
+        assertThat(metrics.nowPlayingArtSizeDp()).isAtLeast(84f)
     }
 
     @Test
