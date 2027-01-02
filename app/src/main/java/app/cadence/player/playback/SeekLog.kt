@@ -2,6 +2,7 @@ package app.cadence.player.playback
 
 import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.ConcurrentLinkedDeque
 
 /**
  * Ring buffer of seek diagnostics. Tag is CadenceSeek so a logcat capture and
@@ -12,14 +13,13 @@ object SeekLog {
     private const val MAX_LINES = 240
     private const val TRACE_MS = 5_000L
 
-    private val lines = ArrayDeque<String>()
-    private var traceUntilElapsedMs = 0L
+    private val lines = ConcurrentLinkedDeque<String>()
+    @Volatile private var traceUntilElapsedMs = 0L
 
-    @Synchronized
     fun log(message: String) {
         Log.i(TAG, message)
         lines.addLast("${SystemClock.elapsedRealtime()} $message")
-        while (lines.size > MAX_LINES) lines.removeFirst()
+        while (lines.size > MAX_LINES) lines.pollFirst()
     }
 
     fun beginPositionTrace() {
@@ -31,6 +31,8 @@ object SeekLog {
         log("position pos=$positionMs state=$playbackState playWhenReady=$playWhenReady")
     }
 
-    @Synchronized
-    fun dump(): String = if (lines.isEmpty()) "No seek events yet." else lines.joinToString("\n")
+    fun dump(): String {
+        val snapshot = lines.toList()
+        return if (snapshot.isEmpty()) "No seek events yet." else snapshot.joinToString("\n")
+    }
 }

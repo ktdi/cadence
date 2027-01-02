@@ -62,7 +62,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import app.cadence.player.domain.RepeatMode
 import app.cadence.player.domain.SeekDuration
+import app.cadence.player.domain.SeekGestureSession
 import app.cadence.player.domain.SeekTime
 import app.cadence.player.domain.SeekUiState
 import app.cadence.player.playback.SeekLog
@@ -363,7 +367,8 @@ private fun NowPlayingSeekBar(
     val duration = lockedDurationMs
     val durationState = rememberUpdatedState(duration)
     val onSeekState = rememberUpdatedState(onSeek)
-    val sliderEnabled = duration > 0L
+    val positionState = rememberUpdatedState(viewModel.positionMs)
+    val gestureSession = remember(trackKey) { SeekGestureSession() }
     SeekHoldSync(
         positionMs = { viewModel.positionMs.value },
         seekStatus = { viewModel.seekStatus.value },
@@ -385,35 +390,68 @@ private fun NowPlayingSeekBar(
                 .fillMaxWidth()
                 .height(48.dp)
                 .systemGestureExclusion()
-                .then(
-                    if (!sliderEnabled) Modifier else Modifier.pointerInput(trackKey) {
+                .pointerInput(Unit) {
                     awaitEachGesture {
-                        val durationNow = durationState.value
-                        if (durationNow <= 0L) return@awaitEachGesture
-                        val down = awaitFirstDown()
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val width = size.width.toFloat().coerceAtLeast(1f)
+                        val started = gestureSession.onDown(
+                            pointerId = down.id.value,
+                            xPx = down.position.x,
+                            widthPx = width,
+                            durationMs = durationState.value,
+                            originMs = positionState.value.value,
+                            nowMs = SystemClock.elapsedRealtime(),
+                            changedToDown = down.changedToDown(),
+                            previouslyPressed = down.previousPressed,
+                        )
+                        if (!started) {
+                            do {
+                                val event = awaitPointerEvent()
+                            } while (event.changes.any { it.id == down.id && it.pressed })
+                            return@awaitEachGesture
+                        }
                         down.consume()
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val width = size.width.toFloat().coerceAtLeast(1f)
-                        val originMs = viewModel.positionMs.value
-                        var targetMs = SeekUiState.positionForX(down.position.x, width, durationNow)
-                        var state = SeekUiState.startDrag(targetMs).copy(seekOriginMs = originMs)
+                        val originMs = gestureSession.originMs
+                        var state = SeekUiState.startDrag(gestureSession.lastTargetMs).copy(seekOriginMs = originMs)
                         seekState = state
-                        SeekLog.log("drag start origin=$originMs touch=$targetMs duration=$durationNow width=$width")
-                        do {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull() ?: break
-                            targetMs = SeekUiState.positionForX(change.position.x, width, durationState.value)
-                            state = state.copy(dragPositionMs = targetMs, dragging = true)
-                            seekState = state
-                            change.consume()
-                        } while (event.changes.any { it.pressed })
-                        seekState = SeekUiState.release(state, SystemClock.elapsedRealtime())
-                        SeekLog.log("drag end release target=$targetMs origin=$originMs")
-                        onSeekState.value(targetMs)
-                        timeTapBlockedUntil = SystemClock.elapsedRealtime() + 450L
+                        SeekLog.log("drag start origin=$originMs touch=${gestureSession.lastTargetMs} duration=${durationState.value} width=$width")
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: continue
+                                if (change.changedToUp() || !change.pressed) {
+                                    val dragged = gestureSession.movedBeyondSlop
+                                    val targetMs = gestureSession.onUp(
+                                        pointerId = down.id.value,
+                                        nowMs = SystemClock.elapsedRealtime(),
+                                        pressed = change.pressed,
+                                    ) ?: return@awaitEachGesture
+                                    change.consume()
+                                    state = SeekUiState.release(
+                                        state.copy(dragPositionMs = targetMs, dragging = true),
+                                        SystemClock.elapsedRealtime(),
+                                    )
+                                    seekState = state
+                                    val kind = if (dragged) "release" else "tap"
+                                    SeekLog.log("drag end $kind target=$targetMs origin=$originMs")
+                                    onSeekState.value(targetMs)
+                                    timeTapBlockedUntil = SystemClock.elapsedRealtime() + 450L
+                                    break
+                                }
+                                gestureSession.onMove(down.id.value, change.position.x, width, durationState.value)
+                                state = state.copy(dragPositionMs = gestureSession.lastTargetMs, dragging = true)
+                                seekState = state
+                                change.consume()
+                            }
+                        } catch (cancelled: CancellationException) {
+                            gestureSession.onCancel()
+                            if (seekState.dragging) seekState = SeekUiState()
+                            SeekLog.log("drag cancelled origin=$originMs")
+                            throw cancelled
+                        }
                     }
                 },
-                ),
             contentAlignment = Alignment.CenterStart,
         ) {
             SeekThumb(viewModel = viewModel, seekState = seekState, durationMs = duration)

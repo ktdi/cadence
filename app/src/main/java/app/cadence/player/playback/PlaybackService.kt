@@ -333,7 +333,7 @@ class PlaybackService : MediaLibraryService() {
     private fun startProgressLoop() {
         progressJob = scope.launch {
             while (isActive) {
-                val playing = player.isPlaying
+                val playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
                 delay(if (playing) 250 else 1_000)
                 val a = abPointA
                 val b = abPointB
@@ -403,7 +403,7 @@ class PlaybackService : MediaLibraryService() {
         if (player.playbackState == Player.STATE_BUFFERING && player.currentPosition <= 0L) return
         val position = player.currentPosition.coerceAtLeast(0L)
         val index = player.currentMediaItemIndex
-        persistJob = scope.launch {
+        persistJob = scope.launch(Dispatchers.IO) {
             app.container.queues.updatePlaybackIndex(index, position)
         }
     }

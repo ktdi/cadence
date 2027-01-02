@@ -214,7 +214,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val playing = container.playback.state.value.isPlaying
                 if (playing || wasPlaying) saveAudiobookProgress()
                 wasPlaying = playing
-                delay(if (playing) 5_000 else 1_000)
+                delay(if (playing) 8_000 else 1_000)
             }
         }
         viewModelScope.launch {
@@ -292,7 +292,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     WidgetState.artist = artist
                     WidgetState.playing = now.isPlaying
                 }
-                delay(if (now.isPlaying) 250 else 1_000)
+                val keepTicking = now.isPlaying || container.playback.seekStatus.value.playWhenReady
+                delay(if (keepTicking) 250 else 1_000)
             }
         }
         viewModelScope.launch {
@@ -702,9 +703,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val position = container.playback.positionMs.value
         val progress = AudiobookProgress(bookId, trackId, position)
         audiobookProgress.value = audiobookProgress.value + (bookId to progress)
-        container.db.audiobookProgressDao().upsert(
-            AudiobookProgressEntity(bookId, trackId, position, System.currentTimeMillis()),
-        )
+        withContext(Dispatchers.IO) {
+            container.db.audiobookProgressDao().upsert(
+                AudiobookProgressEntity(bookId, trackId, position, System.currentTimeMillis()),
+            )
+        }
     }
 
     fun playExistingQueue(id: Long, startIndex: Int = 0, shuffle: Boolean = false) {
