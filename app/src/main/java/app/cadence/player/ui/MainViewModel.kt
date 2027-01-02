@@ -114,6 +114,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var playingBookId: String? = null
 
     val positionMs: StateFlow<Long> = container.playback.positionMs
+    val mp3Indexing = container.mp3Indexes.indexing
+
+    fun ensureMp3Index(track: Track?) {
+        if (track != null) container.mp3Indexes.request(track)
+    }
+
+    fun mp3IndexDurationMs(track: Track?): Long {
+        val uri = track?.uri ?: return 0L
+        val durationUs = container.mp3Indexes.indexFor(uri)?.durationUs ?: return 0L
+        return if (durationUs > 0L) durationUs / 1000L else 0L
+    }
 
     val uiState: StateFlow<LibraryUiState> = combine(
         combine(
@@ -649,6 +660,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 setShuffle(false)
             }
             container.playback.reloadQueue(play = true)
+            container.mp3Indexes.requestAll(book.chapters)
             saveAudiobookProgress()
         }
     }

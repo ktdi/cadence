@@ -7,6 +7,7 @@ import app.cadence.player.data.backup.BackupManager
 import app.cadence.player.data.db.CadenceDatabase
 import app.cadence.player.data.lyrics.LyricsRepository
 import app.cadence.player.data.media.MediaStoreScanner
+import app.cadence.player.data.mp3.Mp3IndexStore
 import app.cadence.player.data.prefs.UserPreferences
 import app.cadence.player.data.tags.TagEditor
 import app.cadence.player.playback.PlaybackConnection
@@ -42,4 +43,5 @@ class AppContainer(app: Application) {
     val lyrics = LyricsRepository(app, db, tagEditor)
     val backup = BackupManager(app, db, prefs)
     val playback = PlaybackConnection(app)
+    val mp3Indexes = Mp3IndexStore(app, appScope)
 }

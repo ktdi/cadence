@@ -98,6 +98,7 @@ fun NowPlayingScreen(
     var showSleep by remember { mutableStateOf(false) }
     val now = state.nowPlaying
     val favorite = track?.id in state.favorites
+    LaunchedEffect(track?.id) { viewModel.ensureMp3Index(track) }
     val layout = LocalCadenceLayout.current
     Box(
         Modifier
@@ -183,10 +184,23 @@ fun NowPlayingScreen(
                 }
                 Spacer(Modifier.height(if (metrics.isCompact) 8.dp else 16.dp))
                 NowPlayingSeekBar(
-                    durationMs = now.durationMs,
+                    durationMs = app.cadence.player.domain.SeekDuration.resolve(
+                        playerDurationMs = now.durationMs,
+                        mediaStoreDurationMs = track?.durationMs ?: 0L,
+                        indexDurationMs = viewModel.mp3IndexDurationMs(track),
+                    ),
                     viewModel = viewModel,
                     onSeek = viewModel::seekTo,
                 )
+                val indexingUri = track?.uri
+                val indexing by viewModel.mp3Indexing.collectAsStateWithLifecycle()
+                if (indexingUri != null && indexingUri in indexing) {
+                    Text(
+                        "Indexing for precise seeking…",
+                        color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
                 if (state.activeQueue?.name == "Audiobook") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { viewModel.seekBy(-30_000) }) { Text("-30s", color = Color.White) }
@@ -327,13 +341,14 @@ private fun NowPlayingSeekBar(
     var barWidthPx by remember { mutableFloatStateOf(1f) }
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    val duration = durationMs.coerceAtLeast(1L)
+    val duration = durationMs.coerceAtLeast(0L)
+    val sliderEnabled = duration > 0L
     val shownMs by remember(seekState, playerPositionMs) {
         derivedStateOf { seekState.displayedPositionMs(playerPositionMs, SystemClock.elapsedRealtime()) }
     }
     val thumb = remember { Animatable(0f) }
     LaunchedEffect(shownMs, seekState.dragging, duration) {
-        val target = (shownMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+        val target = if (duration <= 0L) 0f else (shownMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
         if (seekState.dragging) thumb.snapTo(target)
         else thumb.animateTo(target, tween(durationMillis = 180))
     }
@@ -368,7 +383,8 @@ private fun NowPlayingSeekBar(
                 .fillMaxWidth()
                 .height(48.dp)
                 .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-                .pointerInput(duration, barWidthPx) {
+                .then(
+                    if (!sliderEnabled) Modifier else Modifier.pointerInput(duration, barWidthPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -400,6 +416,7 @@ private fun NowPlayingSeekBar(
                         }
                     }
                 },
+                ),
             contentAlignment = Alignment.CenterStart,
         ) {
             val fraction = thumb.value

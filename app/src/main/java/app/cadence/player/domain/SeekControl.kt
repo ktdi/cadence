@@ -80,6 +80,23 @@ data class SeekUiState(
     }
 }
 
+object SeekDuration {
+    fun known(durationMs: Long): Boolean = durationMs > 0L && durationMs != Long.MAX_VALUE
+
+    fun resolve(playerDurationMs: Long, mediaStoreDurationMs: Long, indexDurationMs: Long): Long {
+        if (known(playerDurationMs)) return playerDurationMs
+        if (known(indexDurationMs)) return indexDurationMs
+        if (known(mediaStoreDurationMs)) return mediaStoreDurationMs
+        return 0L
+    }
+
+    fun sliderEnabled(playerDurationMs: Long, mediaStoreDurationMs: Long, indexDurationMs: Long, seekable: Boolean): Boolean {
+        // The bar stays usable whenever any duration source is known, even if the
+        // player currently reports the item as unseekable.
+        return resolve(playerDurationMs, mediaStoreDurationMs, indexDurationMs) > 0L || seekable
+    }
+}
+
 object SeekTime {
     fun parse(raw: String): Long? {
         val text = raw.trim()

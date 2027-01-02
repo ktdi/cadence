@@ -68,15 +68,16 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
-        // Index seeking is used only when an MP3 has no Xing/VBRI table, so the
-        // first seek in a huge VBR file can scan once and then land accurately.
-        // Constant-bitrate seeking stays enabled as a fallback, not forced always.
-        val extractors = DefaultExtractorsFactory()
-            .setMp3ExtractorFlags(
-                Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING or Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING,
-            )
-            .setConstantBitrateSeekingEnabled(true)
-            .setAdtsExtractorFlags(AdtsExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
+        // Do not enable Media3 index seeking: it builds the index by reading the
+        // file sequentially, which stalls seeks in multi-hour MP3s. Until our
+        // header scan finishes, Xing/VBRI or CBR seeking stays fast.
+        val extractors = CadenceExtractorsFactory(
+            DefaultExtractorsFactory()
+                .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
+                .setConstantBitrateSeekingEnabled(true)
+                .setAdtsExtractorFlags(AdtsExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING),
+            app.container.mp3Indexes,
+        )
         player = ExoPlayer.Builder(this, DefaultMediaSourceFactory(this, extractors))
             .setSeekParameters(SeekParameters.EXACT)
             .setAudioAttributes(
@@ -230,7 +231,12 @@ class PlaybackService : MediaLibraryService() {
             val trackId = mediaItem?.mediaId?.toLongOrNull()
             if (trackId != null && trackId != lastTrackId) {
                 lastTrackId = trackId
-                scope.launch { app.container.library.recordPlay(trackId) }
+                scope.launch {
+                    app.container.library.recordPlay(trackId)
+                    app.container.library.tracksByIds(listOf(trackId)).firstOrNull()?.let {
+                        app.container.mp3Indexes.request(it)
+                    }
+                }
                 applyReplayGain(trackId)
                 PlaybackWidgetProvider.requestUpdate(this@PlaybackService)
             }
