@@ -74,6 +74,11 @@ data class SeekUiState(
             else -> 0.1f
         }
 
+        fun positionForX(xPx: Float, widthPx: Float, durationMs: Long): Long {
+            if (widthPx <= 0f || durationMs <= 0L) return 0L
+            return ((xPx / widthPx) * durationMs.toFloat()).toLong().coerceIn(0L, durationMs)
+        }
+
         fun dragBy(
             state: SeekUiState,
             deltaXPx: Float,

@@ -151,6 +151,15 @@ class SeekControlTest {
     }
 
     @Test
+    fun touchXMapsToTimeAcrossThePaddedTrack() {
+        assertThat(SeekUiState.positionForX(0f, 200f, 10_000L)).isEqualTo(0L)
+        assertThat(SeekUiState.positionForX(100f, 200f, 10_000L)).isEqualTo(5_000L)
+        assertThat(SeekUiState.positionForX(200f, 200f, 10_000L)).isEqualTo(10_000L)
+        assertThat(SeekUiState.positionForX(-12f, 200f, 10_000L)).isEqualTo(0L)
+        assertThat(SeekUiState.positionForX(240f, 200f, 10_000L)).isEqualTo(10_000L)
+    }
+
+    @Test
     fun mp3IndexIsNotAppliedToOtherContainers() {
         assertThat(AudioFormat.isMp3("/sd/book.mp3", "content://media/1", "audio/mpeg")).isTrue()
         assertThat(AudioFormat.isMp3("/sd/book.m4b", "content://media/2", "audio/mp4")).isFalse()

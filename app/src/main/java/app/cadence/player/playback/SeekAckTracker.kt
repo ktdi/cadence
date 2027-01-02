@@ -16,9 +16,10 @@ class SeekAckTracker {
         private set
     var playWhenReady: Boolean = false
         private set
+    private var pendingDiscontinuities: Int = 0
 
     val seekAcked: Boolean
-        get() = generation > 0 && ackedGeneration == generation
+        get() = generation > 0 && ackedGeneration == generation && pendingDiscontinuities == 0
 
     val playerReady: Boolean
         get() = playbackState == Player.STATE_READY
@@ -28,13 +29,19 @@ class SeekAckTracker {
 
     fun onSeekRequested(): Int {
         generation += 1
+        pendingDiscontinuities += 1
+        ackedGeneration = 0
         return generation
     }
 
     fun onPositionDiscontinuity(reason: Int) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK ||
-            reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+        if (reason != Player.DISCONTINUITY_REASON_SEEK &&
+            reason != Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
         ) {
+            return
+        }
+        if (pendingDiscontinuities > 0) pendingDiscontinuities -= 1
+        if (pendingDiscontinuities == 0 && generation > 0) {
             ackedGeneration = generation
         }
     }

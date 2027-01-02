@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
@@ -62,7 +63,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -199,6 +199,8 @@ fun NowPlayingScreen(
                         mediaStoreDurationMs = track?.durationMs ?: 0L,
                         indexDurationMs = viewModel.mp3IndexDurationMs(track),
                     ),
+                    trackKey = track?.id,
+                    edgeInset = (24f - metrics.nowPlayingHorizontalPadding).coerceAtLeast(0f).dp,
                     viewModel = viewModel,
                     onSeek = viewModel::seekTo,
                 )
@@ -344,16 +346,17 @@ private fun TrackMeta(
 @Composable
 private fun NowPlayingSeekBar(
     durationMs: Long,
+    trackKey: Long?,
+    edgeInset: androidx.compose.ui.unit.Dp,
     viewModel: MainViewModel,
     onSeek: (Long) -> Unit,
 ) {
-    var seekState by remember { mutableStateOf(SeekUiState()) }
+    var seekState by remember(trackKey) { mutableStateOf(SeekUiState()) }
     var showTimeDialog by remember { mutableStateOf(false) }
     var timeText by remember { mutableStateOf("") }
     var timeTapBlockedUntil by remember { mutableLongStateOf(0L) }
-    val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    var lockedDurationMs by remember { mutableLongStateOf(durationMs.coerceAtLeast(0L)) }
+    var lockedDurationMs by remember(trackKey) { mutableLongStateOf(durationMs.coerceAtLeast(0L)) }
     LaunchedEffect(durationMs, seekState.dragging) {
         lockedDurationMs = SeekDuration.locked(lockedDurationMs, durationMs.coerceAtLeast(0L), seekState.dragging)
     }
@@ -368,7 +371,7 @@ private fun NowPlayingSeekBar(
         onSettled = { seekState = it },
     )
 
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = edgeInset)) {
         if (seekState.dragging) {
             Text(
                 formatDuration(seekState.dragPositionMs),
@@ -376,56 +379,37 @@ private fun NowPlayingSeekBar(
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
-            if (seekState.scrubRate < 1f) {
-                Text(
-                    SeekUiState.FINE_SCRUB_LABEL,
-                    color = Color.White.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
-            }
         }
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(48.dp)
+                .systemGestureExclusion()
                 .then(
-                    if (!sliderEnabled) Modifier else Modifier.pointerInput(Unit) {
+                    if (!sliderEnabled) Modifier else Modifier.pointerInput(trackKey) {
                     awaitEachGesture {
                         val durationNow = durationState.value
                         if (durationNow <= 0L) return@awaitEachGesture
                         val down = awaitFirstDown()
+                        down.consume()
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val width = size.width.toFloat().coerceAtLeast(1f)
-                        val startY = down.position.y
-                        var dragged = false
                         val originMs = viewModel.positionMs.value
-                        val touchMs = ((down.position.x / width) * durationNow).toLong().coerceIn(0L, durationNow)
-                        var state = SeekUiState.startDrag(touchMs).copy(seekOriginMs = originMs)
+                        var targetMs = SeekUiState.positionForX(down.position.x, width, durationNow)
+                        var state = SeekUiState.startDrag(targetMs).copy(seekOriginMs = originMs)
                         seekState = state
-                        SeekLog.log("drag start origin=$originMs touch=$touchMs duration=$durationNow")
-                        var lastX = down.position.x
+                        SeekLog.log("drag start origin=$originMs touch=$targetMs duration=$durationNow width=$width")
                         do {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull() ?: break
-                            val dx = change.position.x - lastX
-                            lastX = change.position.x
-                            if (kotlin.math.abs(dx) > 0.5f || kotlin.math.abs(change.position.y - startY) > 2f) dragged = true
-                            val verticalDp = with(density) { kotlin.math.abs(change.position.y - startY).toDp().value }
-                            state = SeekUiState.dragBy(state, dx, width, durationState.value, verticalDp)
+                            targetMs = SeekUiState.positionForX(change.position.x, width, durationState.value)
+                            state = state.copy(dragPositionMs = targetMs, dragging = true)
                             seekState = state
                             change.consume()
                         } while (event.changes.any { it.pressed })
-                        if (!dragged) {
-                            val tapMs = ((down.position.x / width) * durationNow).toLong().coerceIn(0L, durationNow)
-                            seekState = SeekUiState.tap(tapMs, SystemClock.elapsedRealtime(), originMs)
-                            SeekLog.log("drag end tap target=$tapMs origin=$originMs")
-                            onSeekState.value(tapMs)
-                        } else {
-                            seekState = SeekUiState.release(state, SystemClock.elapsedRealtime())
-                            SeekLog.log("drag end release target=${state.dragPositionMs} origin=$originMs")
-                            onSeekState.value(state.dragPositionMs)
-                        }
+                        seekState = SeekUiState.release(state, SystemClock.elapsedRealtime())
+                        SeekLog.log("drag end release target=$targetMs origin=$originMs")
+                        onSeekState.value(targetMs)
                         timeTapBlockedUntil = SystemClock.elapsedRealtime() + 450L
                     }
                 },
@@ -501,12 +485,19 @@ private fun SeekHoldSync(
     val latestPosition = rememberUpdatedState(positionMs)
     val latestStatus = rememberUpdatedState(seekStatus)
     LaunchedEffect(seekState.dragging, seekState.holdTargetMs, seekState.holdUntilElapsedMs) {
-        if (latestState.value.dragging || latestState.value.holdTargetMs == null) return@LaunchedEffect
+        val holdTarget = seekState.holdTargetMs
+        val holdUntil = seekState.holdUntilElapsedMs
+        if (seekState.dragging || holdTarget == null) return@LaunchedEffect
         while (true) {
             val now = SystemClock.elapsedRealtime()
             val status = latestStatus.value()
+            val current = latestState.value
+            // A newer drag or seek replaced this hold. Do not write the old state back.
+            if (current.dragging || current.holdTargetMs != holdTarget || current.holdUntilElapsedMs != holdUntil) {
+                return@LaunchedEffect
+            }
             val next = SeekUiState.clearHoldIfSettled(
-                latestState.value,
+                current,
                 latestPosition.value(),
                 now,
                 seekAcked = status.acked,

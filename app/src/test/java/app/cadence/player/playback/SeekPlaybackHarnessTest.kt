@@ -60,6 +60,19 @@ class SeekPlaybackHarnessTest {
     }
 
     @Test
+    fun secondSeekIsNotAckedByThePreviousDiscontinuity() {
+        val tracker = SeekAckTracker()
+        tracker.onPlaybackState(Player.STATE_READY, playWhenReady = true)
+        tracker.onSeekRequested()
+        tracker.onSeekRequested()
+        tracker.onPositionDiscontinuity(Player.DISCONTINUITY_REASON_SEEK)
+        assertThat(tracker.seekAcked).isFalse()
+        tracker.onPositionDiscontinuity(Player.DISCONTINUITY_REASON_SEEK)
+        assertThat(tracker.seekAcked).isTrue()
+        assertThat(tracker.playWhenReady).isTrue()
+    }
+
+    @Test
     fun maskedTargetWithoutSeekAckDoesNotReleaseTheHold() {
         val tracker = SeekAckTracker()
         tracker.onSeekRequested()
