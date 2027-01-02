@@ -13,8 +13,8 @@ android {
         applicationId = "app.cadence.player"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.1.7"
+        versionCode = 6
+        versionName = "0.1.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         resourceConfigurations += listOf("en")

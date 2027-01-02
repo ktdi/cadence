@@ -24,6 +24,14 @@ class CadenceApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.DEBUG) {
+            android.os.StrictMode.setThreadPolicy(
+                android.os.StrictMode.ThreadPolicy.Builder()
+                    .detectAll()
+                    .penaltyLog()
+                    .build(),
+            )
+        }
         CrashLog.install(this)
         container = AppContainer(this)
         AlbumArtLoader.init(this)

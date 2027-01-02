@@ -32,9 +32,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import app.cadence.player.data.CrashLog
+import app.cadence.player.playback.SeekLog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -190,6 +196,22 @@ fun SettingsScreen(
             Text("Last crash", style = MaterialTheme.typography.titleMedium)
             Text(crash, style = MaterialTheme.typography.bodySmall, maxLines = 12, overflow = TextOverflow.Ellipsis)
         }
+        val clipboard = LocalClipboardManager.current
+        var seekLog by remember { mutableStateOf(SeekLog.dump()) }
+        Text("Seek log", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Drag, seek, and player events from the current session. Copy this if seeking jumps.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { seekLog = SeekLog.dump() }) { Text("Refresh seek log") }
+            TextButton(onClick = {
+                seekLog = SeekLog.dump()
+                clipboard.setText(AnnotatedString(seekLog))
+            }) { Text("Copy seek log") }
+        }
+        Text(seekLog, style = MaterialTheme.typography.bodySmall, maxLines = 16, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.padding(bottom = 96.dp))
     }
 }

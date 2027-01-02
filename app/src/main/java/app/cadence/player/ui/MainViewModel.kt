@@ -114,6 +114,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var playingBookId: String? = null
 
     val positionMs: StateFlow<Long> = container.playback.positionMs
+    val seekStatus = container.playback.seekStatus
     val mp3Indexing = container.mp3Indexes.indexing
 
     fun ensureMp3Index(track: Track?) {
@@ -121,8 +122,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun mp3IndexDurationMs(track: Track?): Long {
-        val uri = track?.uri ?: return 0L
-        val durationUs = container.mp3Indexes.indexFor(uri)?.durationUs ?: return 0L
+        if (track == null || !container.mp3Indexes.isMp3(track)) return 0L
+        val durationUs = container.mp3Indexes.indexFor(track.uri)?.durationUs ?: return 0L
         return if (durationUs > 0L) durationUs / 1000L else 0L
     }
 
@@ -213,7 +214,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val playing = container.playback.state.value.isPlaying
                 if (playing || wasPlaying) saveAudiobookProgress()
                 wasPlaying = playing
-                delay(if (playing) 5_000 else 1_000)
+                delay(if (playing) 8_000 else 1_000)
             }
         }
         viewModelScope.launch {
@@ -291,7 +292,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     WidgetState.artist = artist
                     WidgetState.playing = now.isPlaying
                 }
-                delay(if (now.isPlaying) 250 else 1_000)
+                val keepTicking = now.isPlaying || container.playback.seekStatus.value.playWhenReady
+                delay(if (keepTicking) 250 else 1_000)
             }
         }
         viewModelScope.launch {
@@ -356,7 +358,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun next() = container.playback.next()
     fun previous() = container.playback.previous()
-    fun seekTo(position: Long) = container.playback.seekTo(position)
+    fun seekTo(position: Long) = container.playback.seekTo(position, caller = "now-playing")
 
     fun playNext(tracks: List<Track>) {
         viewModelScope.launch {
@@ -668,7 +670,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun seekBy(deltaMs: Long) {
         val now = container.playback.state.value
         val target = (container.playback.positionMs.value + deltaMs).coerceIn(0L, now.durationMs.coerceAtLeast(0L))
-        container.playback.seekTo(target)
+        container.playback.seekTo(target, caller = "seek-by")
     }
 
     fun playPauseAndSave() {
@@ -701,9 +703,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val position = container.playback.positionMs.value
         val progress = AudiobookProgress(bookId, trackId, position)
         audiobookProgress.value = audiobookProgress.value + (bookId to progress)
-        container.db.audiobookProgressDao().upsert(
-            AudiobookProgressEntity(bookId, trackId, position, System.currentTimeMillis()),
-        )
+        withContext(Dispatchers.IO) {
+            container.db.audiobookProgressDao().upsert(
+                AudiobookProgressEntity(bookId, trackId, position, System.currentTimeMillis()),
+            )
+        }
     }
 
     fun playExistingQueue(id: Long, startIndex: Int = 0, shuffle: Boolean = false) {
