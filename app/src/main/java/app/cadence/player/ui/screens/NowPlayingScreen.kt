@@ -43,12 +43,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -61,7 +61,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -345,33 +344,21 @@ private fun NowPlayingSeekBar(
     viewModel: MainViewModel,
     onSeek: (Long) -> Unit,
 ) {
-    val playerPositionMs by viewModel.positionMs.collectAsStateWithLifecycle()
     var seekState by remember { mutableStateOf(SeekUiState()) }
     var showTimeDialog by remember { mutableStateOf(false) }
     var timeText by remember { mutableStateOf("") }
     var timeTapBlockedUntil by remember { mutableLongStateOf(0L) }
-    var barWidthPx by remember { mutableFloatStateOf(1f) }
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val duration = durationMs.coerceAtLeast(0L)
+    val durationState = rememberUpdatedState(duration)
+    val onSeekState = rememberUpdatedState(onSeek)
     val sliderEnabled = duration > 0L
-    val shownMs by remember(seekState, playerPositionMs) {
-        derivedStateOf { seekState.displayedPositionMs(playerPositionMs, SystemClock.elapsedRealtime()) }
-    }
-    val thumb = remember { Animatable(0f) }
-    LaunchedEffect(shownMs, seekState.dragging, duration) {
-        val target = if (duration <= 0L) 0f else (shownMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-        if (seekState.dragging) thumb.snapTo(target)
-        else thumb.animateTo(target, tween(durationMillis = 180))
-    }
-    LaunchedEffect(playerPositionMs, seekState.holdTargetMs, seekState.holdUntilElapsedMs) {
-        val holdUntil = seekState.holdUntilElapsedMs
-        if (seekState.holdTargetMs != null) {
-            val wait = (holdUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-            if (wait > 0L) kotlinx.coroutines.delay(wait)
-        }
-        seekState = SeekUiState.clearHoldIfSettled(seekState, playerPositionMs, SystemClock.elapsedRealtime())
-    }
+    SeekHoldSync(
+        positionMs = { viewModel.positionMs.value },
+        seekState = seekState,
+        onSettled = { seekState = it },
+    )
 
     Column(Modifier.fillMaxWidth()) {
         if (seekState.dragging) {
@@ -394,17 +381,19 @@ private fun NowPlayingSeekBar(
             Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                 .then(
-                    if (!sliderEnabled) Modifier else Modifier.pointerInput(duration, barWidthPx) {
+                    if (!sliderEnabled) Modifier else Modifier.pointerInput(Unit) {
                     awaitEachGesture {
+                        val durationNow = durationState.value
+                        if (durationNow <= 0L) return@awaitEachGesture
                         val down = awaitFirstDown()
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val width = size.width.toFloat().coerceAtLeast(1f)
                         val startY = down.position.y
                         var dragged = false
-                        val touchMs = ((down.position.x / width) * duration).toLong().coerceIn(0L, duration)
-                        var state = SeekUiState.startDrag(touchMs)
+                        val originMs = viewModel.positionMs.value
+                        val touchMs = ((down.position.x / width) * durationNow).toLong().coerceIn(0L, durationNow)
+                        var state = SeekUiState.startDrag(touchMs).copy(seekOriginMs = originMs)
                         seekState = state
                         var lastX = down.position.x
                         do {
@@ -414,17 +403,17 @@ private fun NowPlayingSeekBar(
                             lastX = change.position.x
                             if (kotlin.math.abs(dx) > 0.5f || kotlin.math.abs(change.position.y - startY) > 2f) dragged = true
                             val verticalDp = with(density) { kotlin.math.abs(change.position.y - startY).toDp().value }
-                            state = SeekUiState.dragBy(state, dx, width, duration, verticalDp)
+                            state = SeekUiState.dragBy(state, dx, width, durationState.value, verticalDp)
                             seekState = state
                             change.consume()
                         } while (event.changes.any { it.pressed })
                         if (!dragged) {
-                            val tapMs = ((down.position.x / width) * duration).toLong().coerceIn(0L, duration)
-                            seekState = SeekUiState.tap(tapMs, SystemClock.elapsedRealtime())
-                            onSeek(tapMs)
+                            val tapMs = ((down.position.x / width) * durationNow).toLong().coerceIn(0L, durationNow)
+                            seekState = SeekUiState.tap(tapMs, SystemClock.elapsedRealtime(), originMs)
+                            onSeekState.value(tapMs)
                         } else {
                             seekState = SeekUiState.release(state, SystemClock.elapsedRealtime())
-                            onSeek(state.dragPositionMs)
+                            onSeekState.value(state.dragPositionMs)
                         }
                         timeTapBlockedUntil = SystemClock.elapsedRealtime() + 450L
                     }
@@ -432,29 +421,7 @@ private fun NowPlayingSeekBar(
                 ),
             contentAlignment = Alignment.CenterStart,
         ) {
-            val fraction = thumb.value
-            val thumbRadius = if (seekState.dragging) 10.dp else 7.dp
-            Canvas(Modifier.fillMaxWidth().height(48.dp)) {
-                val cy = size.height / 2f
-                val trackHeight = 4.dp.toPx()
-                drawLine(
-                    color = Color.White.copy(alpha = 0.28f),
-                    start = Offset(0f, cy),
-                    end = Offset(size.width, cy),
-                    strokeWidth = trackHeight,
-                )
-                drawLine(
-                    color = Color.White,
-                    start = Offset(0f, cy),
-                    end = Offset(size.width * fraction, cy),
-                    strokeWidth = trackHeight,
-                )
-                drawCircle(
-                    color = Color.White,
-                    radius = thumbRadius.toPx(),
-                    center = Offset(size.width * fraction, cy),
-                )
-            }
+            SeekThumb(viewModel = viewModel, seekState = seekState, durationMs = duration)
         }
         Spacer(Modifier.height(14.dp))
         Row(
@@ -462,16 +429,14 @@ private fun NowPlayingSeekBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                formatDuration(shownMs),
-                color = Color.White.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier
-                    .clickable(enabled = !seekState.dragging && SystemClock.elapsedRealtime() >= timeTapBlockedUntil) {
-                        timeText = formatDuration(shownMs)
-                        showTimeDialog = true
-                    }
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
+            SeekTimeLabel(
+                viewModel = viewModel,
+                seekState = seekState,
+                enabled = !seekState.dragging && SystemClock.elapsedRealtime() >= timeTapBlockedUntil,
+                onOpen = { shown ->
+                    timeText = formatDuration(shown)
+                    showTimeDialog = true
+                },
             )
             Text(formatDuration(durationMs), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
         }
@@ -494,7 +459,7 @@ private fun NowPlayingSeekBar(
                     val parsed = SeekTime.parse(timeText)
                     if (parsed != null) {
                         val target = parsed.coerceIn(0L, duration)
-                        seekState = SeekUiState.tap(target, SystemClock.elapsedRealtime())
+                        seekState = SeekUiState.tap(target, SystemClock.elapsedRealtime(), viewModel.positionMs.value)
                         onSeek(target)
                         showTimeDialog = false
                     }
@@ -503,4 +468,86 @@ private fun NowPlayingSeekBar(
             dismissButton = { TextButton(onClick = { showTimeDialog = false }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun SeekHoldSync(
+    positionMs: () -> Long,
+    seekState: SeekUiState,
+    onSettled: (SeekUiState) -> Unit,
+) {
+    val latestState = rememberUpdatedState(seekState)
+    val latestSettled = rememberUpdatedState(onSettled)
+    val latestPosition = rememberUpdatedState(positionMs)
+    LaunchedEffect(seekState.dragging, seekState.holdTargetMs, seekState.holdUntilElapsedMs) {
+        if (latestState.value.dragging || latestState.value.holdTargetMs == null) return@LaunchedEffect
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            val next = SeekUiState.clearHoldIfSettled(latestState.value, latestPosition.value(), now)
+            if (next.holdTargetMs == null) {
+                latestSettled.value(next)
+                return@LaunchedEffect
+            }
+            val remaining = latestState.value.holdUntilElapsedMs - now
+            kotlinx.coroutines.delay(remaining.coerceIn(16L, 100L))
+        }
+    }
+}
+
+@Composable
+private fun SeekThumb(
+    viewModel: MainViewModel,
+    seekState: SeekUiState,
+    durationMs: Long,
+) {
+    val playerPositionMs by viewModel.positionMs.collectAsStateWithLifecycle()
+    val shownMs = seekState.displayedPositionMs(playerPositionMs, SystemClock.elapsedRealtime())
+    val thumb = remember { Animatable(0f) }
+    LaunchedEffect(shownMs, seekState.dragging, durationMs) {
+        val target = if (durationMs <= 0L) 0f else (shownMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        if (seekState.dragging) thumb.snapTo(target)
+        else thumb.animateTo(target, tween(durationMillis = 180))
+    }
+    val fraction = thumb.value
+    val thumbRadius = if (seekState.dragging) 10.dp else 7.dp
+    Canvas(Modifier.fillMaxWidth().height(48.dp)) {
+        val cy = size.height / 2f
+        val trackHeight = 4.dp.toPx()
+        drawLine(
+            color = Color.White.copy(alpha = 0.28f),
+            start = Offset(0f, cy),
+            end = Offset(size.width, cy),
+            strokeWidth = trackHeight,
+        )
+        drawLine(
+            color = Color.White,
+            start = Offset(0f, cy),
+            end = Offset(size.width * fraction, cy),
+            strokeWidth = trackHeight,
+        )
+        drawCircle(
+            color = Color.White,
+            radius = thumbRadius.toPx(),
+            center = Offset(size.width * fraction, cy),
+        )
+    }
+}
+
+@Composable
+private fun SeekTimeLabel(
+    viewModel: MainViewModel,
+    seekState: SeekUiState,
+    enabled: Boolean,
+    onOpen: (Long) -> Unit,
+) {
+    val playerPositionMs by viewModel.positionMs.collectAsStateWithLifecycle()
+    val shownMs = seekState.displayedPositionMs(playerPositionMs, SystemClock.elapsedRealtime())
+    Text(
+        formatDuration(shownMs),
+        color = Color.White.copy(alpha = 0.8f),
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier
+            .clickable(enabled = enabled) { onOpen(shownMs) }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+    )
 }

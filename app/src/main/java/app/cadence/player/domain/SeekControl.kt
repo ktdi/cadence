@@ -10,12 +10,13 @@ data class SeekUiState(
     val holdTargetMs: Long? = null,
     val holdUntilElapsedMs: Long = 0L,
     val scrubRate: Float = 1f,
+    val seekOriginMs: Long? = null,
 ) {
     fun displayedPositionMs(playerPositionMs: Long, nowElapsedMs: Long): Long {
         if (dragging) return dragPositionMs
         val hold = holdTargetMs ?: return playerPositionMs
         if (nowElapsedMs >= holdUntilElapsedMs) return playerPositionMs
-        if (kotlin.math.abs(playerPositionMs - hold) <= SETTLE_TOLERANCE_MS) return playerPositionMs
+        if (hasSettled(playerPositionMs, hold)) return playerPositionMs
         return hold
     }
 
@@ -23,18 +24,31 @@ data class SeekUiState(
         val hold = holdTargetMs ?: return false
         if (dragging) return false
         if (nowElapsedMs >= holdUntilElapsedMs) return false
-        return kotlin.math.abs(playerPositionMs - hold) > SETTLE_TOLERANCE_MS
+        return !hasSettled(playerPositionMs, hold)
+    }
+
+    fun hasSettled(playerPositionMs: Long, targetMs: Long): Boolean {
+        // Seeking while playing can briefly report 0 while the player rebuffers.
+        if (playerPositionMs == 0L && targetMs != 0L) return false
+        if (kotlin.math.abs(playerPositionMs - targetMs) > SETTLE_TOLERANCE_MS) return false
+        // A tick that is still near the position from before the seek is stale,
+        // even if playback has moved it a little while the seek is in flight.
+        val origin = seekOriginMs ?: return true
+        val movedTowardTarget = kotlin.math.abs(playerPositionMs - origin) > SETTLE_TOLERANCE_MS
+        val targetNearOrigin = kotlin.math.abs(targetMs - origin) <= SETTLE_TOLERANCE_MS
+        return movedTowardTarget || targetNearOrigin
     }
 
     companion object {
         const val SETTLE_TOLERANCE_MS = 750L
-        const val HOLD_TIMEOUT_MS = 1_000L
+        const val HOLD_TIMEOUT_MS = 3_000L
         const val FINE_SCRUB_LABEL = "Fine scrubbing"
 
         fun startDrag(positionMs: Long): SeekUiState = SeekUiState(
             dragging = true,
             dragPositionMs = positionMs.coerceAtLeast(0L),
             scrubRate = 1f,
+            seekOriginMs = positionMs.coerceAtLeast(0L),
         )
 
         fun scrubRateForVerticalDistance(distanceDp: Float): Float = when {
@@ -63,19 +77,21 @@ data class SeekUiState(
             holdTargetMs = state.dragPositionMs,
             holdUntilElapsedMs = nowElapsedMs + HOLD_TIMEOUT_MS,
             scrubRate = 1f,
+            seekOriginMs = state.seekOriginMs ?: state.dragPositionMs,
         )
 
-        fun tap(positionMs: Long, nowElapsedMs: Long): SeekUiState = SeekUiState(
+        fun tap(positionMs: Long, nowElapsedMs: Long, originMs: Long = positionMs): SeekUiState = SeekUiState(
             dragging = false,
             dragPositionMs = positionMs,
             holdTargetMs = positionMs,
             holdUntilElapsedMs = nowElapsedMs + HOLD_TIMEOUT_MS,
+            seekOriginMs = originMs,
         )
 
         fun clearHoldIfSettled(state: SeekUiState, playerPositionMs: Long, nowElapsedMs: Long): SeekUiState {
             if (state.dragging || state.holdTargetMs == null) return state
             return if (state.isHolding(playerPositionMs, nowElapsedMs)) state
-            else state.copy(holdTargetMs = null)
+            else state.copy(holdTargetMs = null, seekOriginMs = null)
         }
     }
 }

@@ -104,7 +104,6 @@ class PlaybackConnection(private val context: Context) {
     fun seekTo(positionMs: Long) {
         val player = controller ?: return
         player.seekTo(positionMs)
-        _positionMs.value = positionMs.coerceAtLeast(0L)
     }
     fun seekToIndex(index: Int) {
         controller?.seekTo(index, 0L)
