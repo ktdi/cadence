@@ -1,6 +1,7 @@
 package app.cadence.player
 
 import android.app.Application
+import app.cadence.player.data.CrashLog
 import app.cadence.player.data.LibraryRepository
 import app.cadence.player.data.QueueRepository
 import app.cadence.player.data.backup.BackupManager
@@ -23,6 +24,7 @@ class CadenceApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         container = AppContainer(this)
         AlbumArtLoader.init(this)
         container.appScope.launch(Dispatchers.IO) {

@@ -35,10 +35,12 @@ private class IndexedMp3Extractor(
     private val indexes: Mp3IndexStore,
 ) : Extractor {
     private var output: ExtractorOutput? = null
+    @Volatile private var pendingIndex: Mp3SeekIndex? = null
+    @Volatile private var released = false
 
     init {
         indexes.addListener { readyUri ->
-            if (readyUri == uri) publishIndex()
+            if (!released && readyUri == uri) pendingIndex = indexes.indexFor(readyUri)
         }
     }
 
@@ -49,17 +51,34 @@ private class IndexedMp3Extractor(
         inner.init(IndexAwareOutput(output))
     }
 
-    override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int = inner.read(input, seekPosition)
+    override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
+        publishPending()
+        return inner.read(input, seekPosition)
+    }
 
-    override fun seek(position: Long, timeUs: Long) = inner.seek(position, timeUs)
+    override fun seek(position: Long, timeUs: Long) {
+        publishPending()
+        inner.seek(position, timeUs)
+    }
 
-    override fun release() = inner.release()
+    override fun release() {
+        released = true
+        output = null
+        pendingIndex = null
+        inner.release()
+    }
 
     override fun getUnderlyingImplementation(): Extractor = inner
 
-    private fun publishIndex() {
-        val index = uri?.let(indexes::indexFor) ?: return
-        output?.seekMap(Mp3IndexSeekMap(index))
+    private fun publishPending() {
+        val index = pendingIndex ?: return
+        pendingIndex = null
+        val safe = index.sanitized(Long.MAX_VALUE) ?: return
+        try {
+            output?.seekMap(Mp3IndexSeekMap(safe))
+        } catch (_: RuntimeException) {
+            // Keep the extractor's own seek map if publishing ours fails.
+        }
     }
 
     private inner class IndexAwareOutput(
@@ -68,8 +87,12 @@ private class IndexedMp3Extractor(
         override fun track(id: Int, type: Int) = delegate.track(id, type)
         override fun endTracks() = delegate.endTracks()
         override fun seekMap(seekMap: SeekMap) {
-            val index = uri?.let(indexes::indexFor)
-            delegate.seekMap(if (index != null) Mp3IndexSeekMap(index) else seekMap)
+            val index = uri?.let(indexes::indexFor)?.sanitized(Long.MAX_VALUE)
+            try {
+                delegate.seekMap(if (index != null) Mp3IndexSeekMap(index) else seekMap)
+            } catch (_: RuntimeException) {
+                delegate.seekMap(seekMap)
+            }
         }
     }
 }
@@ -80,7 +103,10 @@ private class Mp3IndexSeekMap(
     override fun isSeekable(): Boolean = true
     override fun getDurationUs(): Long = index.durationUs
     override fun getSeekPoints(timeUs: Long): SeekMap.SeekPoints {
-        val point = index.pointAtOrBefore(timeUs)
-        return SeekMap.SeekPoints(SeekPoint(point.timeUs, point.offset))
+        val clampedTime = timeUs.coerceIn(0L, index.durationUs.coerceAtLeast(0L))
+        val point = index.pointAtOrBefore(clampedTime)
+        val safeTime = point.timeUs.coerceIn(0L, index.durationUs.coerceAtLeast(0L))
+        val safeOffset = point.offset.coerceAtLeast(0L)
+        return SeekMap.SeekPoints(SeekPoint(safeTime, safeOffset))
     }
 }

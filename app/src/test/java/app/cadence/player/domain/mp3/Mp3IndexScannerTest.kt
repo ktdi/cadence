@@ -1,5 +1,7 @@
 package app.cadence.player.domain.mp3
 
+import app.cadence.player.domain.SeekDuration
+import app.cadence.player.domain.mp3.Mp3IndexCodec
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -54,6 +56,47 @@ class Mp3IndexScannerTest {
         assertThat(index.durationUs).isGreaterThan(1_500_000L)
         val expected = frames.sumOf { Mp3FrameHeader.parse(it)!!.durationUs }
         assertThat(index.durationUs).isEqualTo(expected)
+    }
+
+    @Test
+    fun handlesEmptyGarbageAndLongDurations() {
+        assertThat(Mp3IndexScanner.scan(ArraySource(ByteArray(0)))).isNull()
+        assertThat(Mp3IndexScanner.scan(ArraySource(ByteArray(64) { 0x11 }))).isNull()
+
+        val garbage = ByteArray(8) { 0x22 } + frame(9) + frame(9)
+        val recovered = Mp3IndexScanner.scan(ArraySource(garbage))
+        assertThat(recovered).isNotNull()
+        assertThat(recovered!!.points.first().offset).isEqualTo(8L)
+
+        val tenHoursUs = 10L * 60L * 60L * 1_000_000L
+        val points = listOf(
+            Mp3SeekPoint(0L, 100L),
+            Mp3SeekPoint(tenHoursUs / 2, 2_000_000_000L),
+            Mp3SeekPoint(tenHoursUs, 3_500_000_000L),
+        )
+        val index = Mp3SeekIndex(tenHoursUs, points).sanitized(4_000_000_000L)
+        assertThat(index).isNotNull()
+        assertThat(index!!.pointAtOrBefore(tenHoursUs).offset).isEqualTo(3_500_000_000L)
+        assertThat(index.pointAtOrBefore(tenHoursUs + 5).timeUs).isEqualTo(tenHoursUs)
+        assertThat(SeekDuration.resolve(Long.MIN_VALUE + 1, 0L, 0L)).isEqualTo(0L)
+        assertThat(SeekDuration.resolve(0L, 36_000_000L, 0L)).isEqualTo(36_000_000L)
+    }
+
+    @Test
+    fun cacheRoundTripKeepsATenHourTable() {
+        val points = (0 until 72_000).map { index ->
+            Mp3SeekPoint(index * 500_000L, 1_000L + index * 20_000L)
+        }
+        val original = Mp3SeekIndex(points.last().timeUs, points)
+        val encoded = Mp3IndexCodec.encode(original)
+        assertThat(encoded.size).isEqualTo(Mp3IndexCodec.HEADER_BYTES + points.size * 16)
+        val decoded = Mp3IndexCodec.decode(encoded, fileSize = 4_000_000_000L)
+        assertThat(decoded).isNotNull()
+        assertThat(decoded!!.points).hasSize(points.size)
+        assertThat(decoded.durationUs).isEqualTo(original.durationUs)
+        assertThat(decoded.pointAtOrBefore(5L * 60L * 60L * 1_000_000L).offset)
+            .isEqualTo(original.pointAtOrBefore(5L * 60L * 60L * 1_000_000L).offset)
+        assertThat(Mp3IndexCodec.decode(encoded.copyOf(encoded.size - 3))).isNull()
     }
 
     private fun header(version: Int, bitrateIndex: Int, sampleRateIndex: Int, padding: Boolean): ByteArray {
