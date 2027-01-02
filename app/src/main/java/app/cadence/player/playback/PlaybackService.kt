@@ -26,6 +26,7 @@ import androidx.media3.session.SessionResult
 import app.cadence.player.CadenceApp
 import app.cadence.player.MainActivity
 import app.cadence.player.data.prefs.CadenceSettings
+import app.cadence.player.domain.AudioFormat
 import app.cadence.player.domain.HeadsetAction
 import app.cadence.player.domain.RepeatMode
 import app.cadence.player.domain.ReplayGainParser
@@ -92,6 +93,7 @@ class PlaybackService : MediaLibraryService() {
             .build()
         player.setSeekParameters(SeekParameters.EXACT)
         player.addListener(playerListener)
+        applySeekParameters(player.currentMediaItem)
         sleepTimer = SleepTimer(
             scope = scope,
             onFade = { sleepFade = it; applyVolume() },
@@ -229,12 +231,14 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val trackId = mediaItem?.mediaId?.toLongOrNull()
+            applySeekParameters(mediaItem)
             if (trackId != null && trackId != lastTrackId) {
                 lastTrackId = trackId
                 scope.launch {
                     app.container.library.recordPlay(trackId)
                     app.container.library.tracksByIds(listOf(trackId)).firstOrNull()?.let {
                         app.container.mp3Indexes.request(it)
+                        applySeekParameters(mediaItem, it)
                     }
                 }
                 applyReplayGain(trackId)
@@ -262,6 +266,9 @@ class PlaybackService : MediaLibraryService() {
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            SeekLog.log(
+                "service discontinuity reason=$reason from=${oldPosition.positionMs} to=${newPosition.positionMs} state=${player.playbackState}",
+            )
             if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
                 sleepTimer.onTrackEnded()
             }
@@ -310,6 +317,7 @@ class PlaybackService : MediaLibraryService() {
             }
             val items = withContext(Dispatchers.Default) { tracks.map { it.toMediaItem() } }
             val index = snapshot.currentIndex.coerceIn(0, items.lastIndex)
+            SeekLog.log("setMediaItems caller=restoreQueue index=$index position=${snapshot.positionMs} play=$play")
             player.setMediaItems(items, index, snapshot.positionMs)
             player.prepare()
             player.shuffleModeEnabled = false
@@ -330,6 +338,8 @@ class PlaybackService : MediaLibraryService() {
                 val a = abPointA
                 val b = abPointB
                 if (a != null && b != null && b > a && player.currentPosition >= b) {
+                    SeekLog.log("seekTo caller=ab-repeat target=$a from=${player.currentPosition}")
+                    SeekLog.beginPositionTrace()
                     player.seekTo(a)
                 }
                 if (playing) {
@@ -371,6 +381,16 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun applySeekParameters(item: MediaItem?, track: Track? = null) {
+        val path = track?.path.orEmpty()
+        val uri = track?.uri ?: item?.localConfiguration?.uri?.toString().orEmpty()
+        val mime = track?.mimeType ?: item?.localConfiguration?.mimeType.orEmpty()
+        val mp4 = AudioFormat.isMp4Family(path, uri, mime)
+        val parameters = if (mp4) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
+        player.setSeekParameters(parameters)
+        SeekLog.log("seekParameters mp4=$mp4 uri=$uri mime=$mime")
+    }
+
     private fun applyVolume() {
         player.volume = (replayGainVolume * fadeVolume * sleepFade).coerceIn(0f, 1f)
     }
@@ -380,6 +400,7 @@ class PlaybackService : MediaLibraryService() {
         if (throttled && now - lastPersistedAtElapsedMs < 2_000L) return
         if (persistJob?.isActive == true) return
         lastPersistedAtElapsedMs = now
+        if (player.playbackState == Player.STATE_BUFFERING && player.currentPosition <= 0L) return
         val position = player.currentPosition.coerceAtLeast(0L)
         val index = player.currentMediaItemIndex
         persistJob = scope.launch {
@@ -397,8 +418,16 @@ class PlaybackService : MediaLibraryService() {
             HeadsetAction.PLAY_PAUSE -> if (player.isPlaying) player.pause() else player.play()
             HeadsetAction.NEXT -> player.seekToNext()
             HeadsetAction.PREVIOUS -> player.seekToPrevious()
-            HeadsetAction.FAST_FORWARD -> player.seekTo((player.currentPosition + 10_000).coerceAtMost(player.duration.coerceAtLeast(0)))
-            HeadsetAction.REWIND -> player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
+            HeadsetAction.FAST_FORWARD -> {
+                val target = (player.currentPosition + 10_000).coerceAtMost(player.duration.coerceAtLeast(0))
+                SeekLog.log("seekTo caller=headset-ff target=$target")
+                player.seekTo(target)
+            }
+            HeadsetAction.REWIND -> {
+                val target = (player.currentPosition - 10_000).coerceAtLeast(0)
+                SeekLog.log("seekTo caller=headset-rew target=$target")
+                player.seekTo(target)
+            }
         }
     }
 

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PlayArrow
 import app.cadence.player.ui.icons.CadenceIcons
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -69,8 +70,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import app.cadence.player.domain.RepeatMode
+import app.cadence.player.domain.SeekDuration
 import app.cadence.player.domain.SeekTime
 import app.cadence.player.domain.SeekUiState
+import app.cadence.player.playback.SeekLog
 import app.cadence.player.domain.Track
 import app.cadence.player.ui.LibraryUiState
 import app.cadence.player.ui.MainViewModel
@@ -350,12 +353,17 @@ private fun NowPlayingSeekBar(
     var timeTapBlockedUntil by remember { mutableLongStateOf(0L) }
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    val duration = durationMs.coerceAtLeast(0L)
+    var lockedDurationMs by remember { mutableLongStateOf(durationMs.coerceAtLeast(0L)) }
+    LaunchedEffect(durationMs, seekState.dragging) {
+        lockedDurationMs = SeekDuration.locked(lockedDurationMs, durationMs.coerceAtLeast(0L), seekState.dragging)
+    }
+    val duration = lockedDurationMs
     val durationState = rememberUpdatedState(duration)
     val onSeekState = rememberUpdatedState(onSeek)
     val sliderEnabled = duration > 0L
     SeekHoldSync(
         positionMs = { viewModel.positionMs.value },
+        seekStatus = { viewModel.seekStatus.value },
         seekState = seekState,
         onSettled = { seekState = it },
     )
@@ -395,6 +403,7 @@ private fun NowPlayingSeekBar(
                         val touchMs = ((down.position.x / width) * durationNow).toLong().coerceIn(0L, durationNow)
                         var state = SeekUiState.startDrag(touchMs).copy(seekOriginMs = originMs)
                         seekState = state
+                        SeekLog.log("drag start origin=$originMs touch=$touchMs duration=$durationNow")
                         var lastX = down.position.x
                         do {
                             val event = awaitPointerEvent()
@@ -410,9 +419,11 @@ private fun NowPlayingSeekBar(
                         if (!dragged) {
                             val tapMs = ((down.position.x / width) * durationNow).toLong().coerceIn(0L, durationNow)
                             seekState = SeekUiState.tap(tapMs, SystemClock.elapsedRealtime(), originMs)
+                            SeekLog.log("drag end tap target=$tapMs origin=$originMs")
                             onSeekState.value(tapMs)
                         } else {
                             seekState = SeekUiState.release(state, SystemClock.elapsedRealtime())
+                            SeekLog.log("drag end release target=${state.dragPositionMs} origin=$originMs")
                             onSeekState.value(state.dragPositionMs)
                         }
                         timeTapBlockedUntil = SystemClock.elapsedRealtime() + 450L
@@ -422,6 +433,13 @@ private fun NowPlayingSeekBar(
             contentAlignment = Alignment.CenterStart,
         ) {
             SeekThumb(viewModel = viewModel, seekState = seekState, durationMs = duration)
+        }
+        if (seekState.holdTargetMs != null && !seekState.dragging) {
+            CircularProgressIndicator(
+                modifier = Modifier.align(Alignment.CenterHorizontally).size(16.dp),
+                color = Color.White,
+                strokeWidth = 2.dp,
+            )
         }
         Spacer(Modifier.height(14.dp))
         Row(
@@ -438,7 +456,7 @@ private fun NowPlayingSeekBar(
                     showTimeDialog = true
                 },
             )
-            Text(formatDuration(durationMs), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
+            Text(formatDuration(duration), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
         }
     }
 
@@ -460,6 +478,7 @@ private fun NowPlayingSeekBar(
                     if (parsed != null) {
                         val target = parsed.coerceIn(0L, duration)
                         seekState = SeekUiState.tap(target, SystemClock.elapsedRealtime(), viewModel.positionMs.value)
+                        SeekLog.log("drag end time-dialog target=$target")
                         onSeek(target)
                         showTimeDialog = false
                     }
@@ -473,23 +492,33 @@ private fun NowPlayingSeekBar(
 @Composable
 private fun SeekHoldSync(
     positionMs: () -> Long,
+    seekStatus: () -> app.cadence.player.playback.SeekStatus,
     seekState: SeekUiState,
     onSettled: (SeekUiState) -> Unit,
 ) {
     val latestState = rememberUpdatedState(seekState)
     val latestSettled = rememberUpdatedState(onSettled)
     val latestPosition = rememberUpdatedState(positionMs)
+    val latestStatus = rememberUpdatedState(seekStatus)
     LaunchedEffect(seekState.dragging, seekState.holdTargetMs, seekState.holdUntilElapsedMs) {
         if (latestState.value.dragging || latestState.value.holdTargetMs == null) return@LaunchedEffect
         while (true) {
             val now = SystemClock.elapsedRealtime()
-            val next = SeekUiState.clearHoldIfSettled(latestState.value, latestPosition.value(), now)
+            val status = latestStatus.value()
+            val next = SeekUiState.clearHoldIfSettled(
+                latestState.value,
+                latestPosition.value(),
+                now,
+                seekAcked = status.acked,
+                playerReady = status.ready,
+                buffering = status.buffering,
+            )
             if (next.holdTargetMs == null) {
+                SeekLog.log("hold cleared pos=${latestPosition.value()} acked=${status.acked} ready=${status.ready}")
                 latestSettled.value(next)
                 return@LaunchedEffect
             }
-            val remaining = latestState.value.holdUntilElapsedMs - now
-            kotlinx.coroutines.delay(remaining.coerceIn(16L, 100L))
+            kotlinx.coroutines.delay(50L)
         }
     }
 }
@@ -501,7 +530,14 @@ private fun SeekThumb(
     durationMs: Long,
 ) {
     val playerPositionMs by viewModel.positionMs.collectAsStateWithLifecycle()
-    val shownMs = seekState.displayedPositionMs(playerPositionMs, SystemClock.elapsedRealtime())
+    val seekStatus by viewModel.seekStatus.collectAsStateWithLifecycle()
+    val shownMs = seekState.displayedPositionMs(
+        playerPositionMs,
+        SystemClock.elapsedRealtime(),
+        seekAcked = seekStatus.acked,
+        playerReady = seekStatus.ready,
+        buffering = seekStatus.buffering,
+    )
     val thumb = remember { Animatable(0f) }
     LaunchedEffect(shownMs, seekState.dragging, durationMs) {
         val target = if (durationMs <= 0L) 0f else (shownMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
@@ -541,7 +577,14 @@ private fun SeekTimeLabel(
     onOpen: (Long) -> Unit,
 ) {
     val playerPositionMs by viewModel.positionMs.collectAsStateWithLifecycle()
-    val shownMs = seekState.displayedPositionMs(playerPositionMs, SystemClock.elapsedRealtime())
+    val seekStatus by viewModel.seekStatus.collectAsStateWithLifecycle()
+    val shownMs = seekState.displayedPositionMs(
+        playerPositionMs,
+        SystemClock.elapsedRealtime(),
+        seekAcked = seekStatus.acked,
+        playerReady = seekStatus.ready,
+        buffering = seekStatus.buffering,
+    )
     Text(
         formatDuration(shownMs),
         color = Color.White.copy(alpha = 0.8f),

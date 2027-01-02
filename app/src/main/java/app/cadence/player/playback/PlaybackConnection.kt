@@ -34,6 +34,15 @@ data class NowPlayingState(
     val hasMedia: Boolean = false,
 )
 
+data class SeekStatus(
+    val generation: Int = 0,
+    val acked: Boolean = false,
+    val playbackState: Int = Player.STATE_IDLE,
+    val playWhenReady: Boolean = false,
+    val buffering: Boolean = false,
+    val ready: Boolean = false,
+)
+
 class PlaybackConnection(private val context: Context) {
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -42,10 +51,32 @@ class PlaybackConnection(private val context: Context) {
     val state: StateFlow<NowPlayingState> = _state.asStateFlow()
     private val _positionMs = MutableStateFlow(0L)
     val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+    private val seekAck = SeekAckTracker()
+    private val _seekStatus = MutableStateFlow(SeekStatus())
+    val seekStatus: StateFlow<SeekStatus> = _seekStatus.asStateFlow()
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             publish(player)
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            seekAck.onPositionDiscontinuity(reason)
+            publishSeekStatus()
+            SeekLog.log(
+                "discontinuity reason=$reason from=${oldPosition.positionMs} to=${newPosition.positionMs} acked=${seekAck.seekAcked}",
+            )
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val player = controller ?: return
+            seekAck.onPlaybackState(playbackState, player.playWhenReady)
+            publishSeekStatus()
+            SeekLog.log("state=$playbackState playWhenReady=${player.playWhenReady} pos=${player.currentPosition}")
         }
     }
 
@@ -64,6 +95,7 @@ class PlaybackConnection(private val context: Context) {
                     }
                     controller = result
                     result.addListener(listener)
+                    seekAck.onPlaybackState(result.playbackState, result.playWhenReady)
                     publish(result)
                     pendingReloadPlay?.let { play ->
                         pendingReloadPlay = null
@@ -98,14 +130,27 @@ class PlaybackConnection(private val context: Context) {
     fun next() = controller?.seekToNext()
     fun previous() {
         val player = controller ?: return
-        if (player.currentPosition > 3000) player.seekTo(0) else player.seekToPrevious()
+        if (player.currentPosition > 3000) {
+            seekTo(0L, caller = "previous-restart")
+        } else {
+            SeekLog.log("seekToPrevious caller=previous")
+            player.seekToPrevious()
+        }
     }
 
-    fun seekTo(positionMs: Long) {
+    fun seekTo(positionMs: Long, caller: String = "ui") {
         val player = controller ?: return
+        val generation = seekAck.onSeekRequested()
+        seekAck.onPlaybackState(player.playbackState, player.playWhenReady)
+        publishSeekStatus()
+        SeekLog.log(
+            "seekTo caller=$caller target=$positionMs gen=$generation from=${player.currentPosition} playWhenReady=${player.playWhenReady}",
+        )
+        SeekLog.beginPositionTrace()
         player.seekTo(positionMs)
     }
     fun seekToIndex(index: Int) {
+        SeekLog.log("seekToIndex caller=seekToIndex index=$index")
         controller?.seekTo(index, 0L)
         controller?.play()
     }
@@ -143,6 +188,9 @@ class PlaybackConnection(private val context: Context) {
         val player = controller ?: return
         val position = player.currentPosition.coerceAtLeast(0L)
         _positionMs.value = position
+        seekAck.onPlaybackState(player.playbackState, player.playWhenReady)
+        publishSeekStatus()
+        SeekLog.tracePosition(position, player.playbackState, player.playWhenReady)
         val next = snapshot(player)
         val current = _state.value
         if (!PlaybackUiPolicy.isPositionOnlyChange(current, next) && current != next) {
@@ -153,7 +201,24 @@ class PlaybackConnection(private val context: Context) {
     private fun publish(player: Player) {
         val next = snapshot(player)
         _positionMs.value = next.positionMs
-        _state.value = next
+        seekAck.onPlaybackState(player.playbackState, player.playWhenReady)
+        publishSeekStatus()
+        SeekLog.tracePosition(next.positionMs, player.playbackState, player.playWhenReady)
+        val current = _state.value
+        if (!PlaybackUiPolicy.isPositionOnlyChange(current, next) && current != next) {
+            _state.value = next
+        }
+    }
+
+    private fun publishSeekStatus() {
+        _seekStatus.value = SeekStatus(
+            generation = seekAck.generation,
+            acked = seekAck.seekAcked,
+            playbackState = seekAck.playbackState,
+            playWhenReady = seekAck.playWhenReady,
+            buffering = seekAck.buffering,
+            ready = seekAck.playerReady,
+        )
     }
 
     private fun snapshot(player: Player): NowPlayingState {

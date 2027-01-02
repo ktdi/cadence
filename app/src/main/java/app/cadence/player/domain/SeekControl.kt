@@ -2,46 +2,62 @@ package app.cadence.player.domain
 
 /**
  * Pure seek-bar state so the thumb can follow the finger without fighting
- * the player ticker, then hold the release target until playback settles.
+ * the player ticker, then hold the release target until the player acks the seek.
  */
 data class SeekUiState(
     val dragging: Boolean = false,
     val dragPositionMs: Long = 0L,
     val holdTargetMs: Long? = null,
     val holdUntilElapsedMs: Long = 0L,
+    val holdHardCapElapsedMs: Long = 0L,
     val scrubRate: Float = 1f,
     val seekOriginMs: Long? = null,
 ) {
-    fun displayedPositionMs(playerPositionMs: Long, nowElapsedMs: Long): Long {
+    fun displayedPositionMs(
+        playerPositionMs: Long,
+        nowElapsedMs: Long,
+        seekAcked: Boolean = false,
+        playerReady: Boolean = true,
+        buffering: Boolean = false,
+    ): Long {
         if (dragging) return dragPositionMs
         val hold = holdTargetMs ?: return playerPositionMs
-        if (nowElapsedMs >= holdUntilElapsedMs) return playerPositionMs
-        if (hasSettled(playerPositionMs, hold)) return playerPositionMs
+        if (!isHolding(playerPositionMs, nowElapsedMs, seekAcked, playerReady, buffering)) {
+            return playerPositionMs
+        }
         return hold
     }
 
-    fun isHolding(playerPositionMs: Long, nowElapsedMs: Long): Boolean {
-        val hold = holdTargetMs ?: return false
-        if (dragging) return false
-        if (nowElapsedMs >= holdUntilElapsedMs) return false
-        return !hasSettled(playerPositionMs, hold)
+    fun isHolding(
+        playerPositionMs: Long,
+        nowElapsedMs: Long,
+        seekAcked: Boolean = false,
+        playerReady: Boolean = true,
+        buffering: Boolean = false,
+    ): Boolean {
+        if (holdTargetMs == null || dragging) return false
+        if (hasSettled(playerPositionMs, holdTargetMs, seekAcked, playerReady)) return false
+        if (nowElapsedMs < holdUntilElapsedMs) return true
+        // Large M4B seeks on slow storage can still be buffering after the normal timeout.
+        return buffering && nowElapsedMs < holdHardCapElapsedMs
     }
 
-    fun hasSettled(playerPositionMs: Long, targetMs: Long): Boolean {
-        // Seeking while playing can briefly report 0 while the player rebuffers.
+    fun hasSettled(
+        playerPositionMs: Long,
+        targetMs: Long,
+        seekAcked: Boolean,
+        playerReady: Boolean,
+    ): Boolean {
+        if (!seekAcked || !playerReady) return false
+        // A rebuffer can briefly report 0 after the seek discontinuity.
         if (playerPositionMs == 0L && targetMs != 0L) return false
-        if (kotlin.math.abs(playerPositionMs - targetMs) > SETTLE_TOLERANCE_MS) return false
-        // A tick that is still near the position from before the seek is stale,
-        // even if playback has moved it a little while the seek is in flight.
-        val origin = seekOriginMs ?: return true
-        val movedTowardTarget = kotlin.math.abs(playerPositionMs - origin) > SETTLE_TOLERANCE_MS
-        val targetNearOrigin = kotlin.math.abs(targetMs - origin) <= SETTLE_TOLERANCE_MS
-        return movedTowardTarget || targetNearOrigin
+        return true
     }
 
     companion object {
         const val SETTLE_TOLERANCE_MS = 750L
-        const val HOLD_TIMEOUT_MS = 3_000L
+        const val HOLD_TIMEOUT_MS = 8_000L
+        const val HOLD_HARD_CAP_MS = 15_000L
         const val FINE_SCRUB_LABEL = "Fine scrubbing"
 
         fun startDrag(positionMs: Long): SeekUiState = SeekUiState(
@@ -76,6 +92,7 @@ data class SeekUiState(
             dragging = false,
             holdTargetMs = state.dragPositionMs,
             holdUntilElapsedMs = nowElapsedMs + HOLD_TIMEOUT_MS,
+            holdHardCapElapsedMs = nowElapsedMs + HOLD_HARD_CAP_MS,
             scrubRate = 1f,
             seekOriginMs = state.seekOriginMs ?: state.dragPositionMs,
         )
@@ -85,13 +102,24 @@ data class SeekUiState(
             dragPositionMs = positionMs,
             holdTargetMs = positionMs,
             holdUntilElapsedMs = nowElapsedMs + HOLD_TIMEOUT_MS,
+            holdHardCapElapsedMs = nowElapsedMs + HOLD_HARD_CAP_MS,
             seekOriginMs = originMs,
         )
 
-        fun clearHoldIfSettled(state: SeekUiState, playerPositionMs: Long, nowElapsedMs: Long): SeekUiState {
+        fun clearHoldIfSettled(
+            state: SeekUiState,
+            playerPositionMs: Long,
+            nowElapsedMs: Long,
+            seekAcked: Boolean = false,
+            playerReady: Boolean = true,
+            buffering: Boolean = false,
+        ): SeekUiState {
             if (state.dragging || state.holdTargetMs == null) return state
-            return if (state.isHolding(playerPositionMs, nowElapsedMs)) state
-            else state.copy(holdTargetMs = null, seekOriginMs = null)
+            return if (state.isHolding(playerPositionMs, nowElapsedMs, seekAcked, playerReady, buffering)) {
+                state
+            } else {
+                state.copy(holdTargetMs = null, seekOriginMs = null)
+            }
         }
     }
 }
@@ -104,6 +132,11 @@ object SeekDuration {
         if (known(indexDurationMs)) return indexDurationMs
         if (known(mediaStoreDurationMs)) return mediaStoreDurationMs
         return 0L
+    }
+
+    fun locked(currentLockMs: Long, resolvedMs: Long, dragging: Boolean): Long {
+        if (dragging && currentLockMs > 0L) return currentLockMs
+        return if (resolvedMs > 0L) resolvedMs else currentLockMs
     }
 
     fun sliderEnabled(playerDurationMs: Long, mediaStoreDurationMs: Long, indexDurationMs: Long, seekable: Boolean): Boolean {

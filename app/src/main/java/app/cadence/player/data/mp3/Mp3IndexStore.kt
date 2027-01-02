@@ -3,6 +3,7 @@ package app.cadence.player.data.mp3
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import app.cadence.player.domain.AudioFormat
 import app.cadence.player.domain.Track
 import app.cadence.player.domain.mp3.Mp3ByteSource
 import app.cadence.player.domain.mp3.Mp3IndexCodec
@@ -47,11 +48,8 @@ class Mp3IndexStore(
 
     fun indexFor(uri: String): Mp3SeekIndex? = memory[uri]
 
-    fun isMp3(track: Track): Boolean {
-        val mime = track.mimeType.lowercase()
-        val path = track.path.lowercase()
-        return mime.contains("mpeg") || mime.contains("mp3") || path.endsWith(".mp3")
-    }
+    fun isMp3(track: Track): Boolean =
+        AudioFormat.isMp3(track.path, track.uri, track.mimeType)
 
     fun request(track: Track) {
         if (!isMp3(track)) return
