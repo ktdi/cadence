@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -100,7 +101,11 @@ class PlaybackConnection(private val context: Context) {
         if (player.currentPosition > 3000) player.seekTo(0) else player.seekToPrevious()
     }
 
-    fun seekTo(positionMs: Long) = controller?.seekTo(positionMs)
+    fun seekTo(positionMs: Long) {
+        val player = controller ?: return
+        player.seekTo(positionMs)
+        _positionMs.value = positionMs.coerceAtLeast(0L)
+    }
     fun seekToIndex(index: Int) {
         controller?.seekTo(index, 0L)
         controller?.play()
@@ -161,7 +166,7 @@ class PlaybackConnection(private val context: Context) {
             album = metadata.albumTitle?.toString().orEmpty(),
             isPlaying = player.isPlaying,
             positionMs = player.currentPosition.coerceAtLeast(0L),
-            durationMs = player.duration.coerceAtLeast(0L),
+            durationMs = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L,
             shuffle = player.shuffleModeEnabled,
             repeatMode = player.repeatMode,
             speed = player.playbackParameters.speed,

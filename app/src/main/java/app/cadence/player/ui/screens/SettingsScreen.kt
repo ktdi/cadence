@@ -32,6 +32,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import app.cadence.player.data.CrashLog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -179,7 +182,14 @@ fun SettingsScreen(
             TextButton(onClick = { backupExport.launch("cadence-backup.json") }) { Text("Export backup") }
             TextButton(onClick = { backupImport.launch(arrayOf("application/json", "*/*")) }) { Text("Restore backup") }
         }
+        Text("About", style = MaterialTheme.typography.titleLarge)
         Text("Cadence is fully offline. No internet permission is requested.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+        val context = LocalContext.current
+        val crash = remember { CrashLog.read(context) }
+        if (!crash.isNullOrBlank()) {
+            Text("Last crash", style = MaterialTheme.typography.titleMedium)
+            Text(crash, style = MaterialTheme.typography.bodySmall, maxLines = 12, overflow = TextOverflow.Ellipsis)
+        }
         Spacer(Modifier.padding(bottom = 96.dp))
     }
 }
@@ -236,7 +246,7 @@ private fun LibraryTabsSettings(
     Column(verticalArrangement = Arrangement.spacedBy(if (layout.isCompact) 4.dp else 6.dp)) {
         Text("Library Tabs", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Show or hide Songs, Folders, Albums, Artists, Album artists, Genres, Playlists, Audiobooks, Search, and Queues. Long-press and drag icons on the bottom row to reorder them. At least one library tab stays visible.",
+            "Show or hide Songs, Folders, Albums, Artists, Album artists, Genres, Playlists, Audiobooks, and Queues. Long-press and drag icons on the bottom row to reorder them. At least one library tab stays visible.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
         )

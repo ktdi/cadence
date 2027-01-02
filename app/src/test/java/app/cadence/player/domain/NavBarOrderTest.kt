@@ -10,7 +10,6 @@ class NavBarOrderTest {
         assertThat(migrated.visible(LibraryTabLayout(), DestinationOrder())).containsExactly(
             NavBarOrder.tabId(LibraryTab.FOLDERS),
             NavBarOrder.tabId(LibraryTab.ARTISTS),
-            NavBarOrder.destId(Destination.SEARCH),
             NavBarOrder.destId(Destination.SETTINGS),
         ).inOrder()
         assertThat(migrated.order).doesNotContain(NavBarOrder.destId(Destination.LIBRARY))
@@ -21,7 +20,7 @@ class NavBarOrderTest {
     @Test
     fun visibleOrderCanMixTabsAndDestinationsAndKeepsHiddenSlots() {
         val tabs = LibraryTabLayout().setVisible(LibraryTab.FOLDERS, false)
-        val destinations = DestinationOrder().setVisible(Destination.SEARCH, false)
+        val destinations = DestinationOrder().setVisible(Destination.QUEUES, false)
         val base = NavBarOrder.migrated(tabs, destinations)
         val visible = base.visible(tabs, destinations).toMutableList()
         val settings = NavBarOrder.destId(Destination.SETTINGS)
@@ -31,7 +30,7 @@ class NavBarOrderTest {
         assertThat(moved.visible(tabs, destinations).first()).isEqualTo(settings)
         assertThat(moved.order).contains(NavBarOrder.tabId(LibraryTab.FOLDERS))
         assertThat(moved.visible(tabs, destinations)).doesNotContain(NavBarOrder.tabId(LibraryTab.FOLDERS))
-        assertThat(moved.visible(tabs, destinations)).doesNotContain(NavBarOrder.destId(Destination.SEARCH))
+        assertThat(moved.visible(tabs, destinations)).doesNotContain(NavBarOrder.destId(Destination.QUEUES))
     }
 
     @Test

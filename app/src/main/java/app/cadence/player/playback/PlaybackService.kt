@@ -11,6 +11,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
+import androidx.media3.extractor.ts.AdtsExtractor
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -63,7 +68,18 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this)
+        // Do not enable Media3 index seeking: it builds the index by reading the
+        // file sequentially, which stalls seeks in multi-hour MP3s. Until our
+        // header scan finishes, Xing/VBRI or CBR seeking stays fast.
+        val extractors = CadenceExtractorsFactory(
+            DefaultExtractorsFactory()
+                .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
+                .setConstantBitrateSeekingEnabled(true)
+                .setAdtsExtractorFlags(AdtsExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING),
+            app.container.mp3Indexes,
+        )
+        player = ExoPlayer.Builder(this, DefaultMediaSourceFactory(this, extractors))
+            .setSeekParameters(SeekParameters.EXACT)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -74,6 +90,7 @@ class PlaybackService : MediaLibraryService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        player.setSeekParameters(SeekParameters.EXACT)
         player.addListener(playerListener)
         sleepTimer = SleepTimer(
             scope = scope,
@@ -214,7 +231,12 @@ class PlaybackService : MediaLibraryService() {
             val trackId = mediaItem?.mediaId?.toLongOrNull()
             if (trackId != null && trackId != lastTrackId) {
                 lastTrackId = trackId
-                scope.launch { app.container.library.recordPlay(trackId) }
+                scope.launch {
+                    app.container.library.recordPlay(trackId)
+                    app.container.library.tracksByIds(listOf(trackId)).firstOrNull()?.let {
+                        app.container.mp3Indexes.request(it)
+                    }
+                }
                 applyReplayGain(trackId)
                 PlaybackWidgetProvider.requestUpdate(this@PlaybackService)
             }

@@ -25,7 +25,9 @@ data class NavBarOrder(
         return layout.order.filter { id ->
             when {
                 id.startsWith(TAB_PREFIX) -> LibraryTab.fromName(id.removePrefix(TAB_PREFIX))?.let { it !in hiddenTabs } == true
-                id.startsWith(DEST_PREFIX) -> Destination.fromName(id.removePrefix(DEST_PREFIX))?.let { it !in hiddenDest } == true
+                id.startsWith(DEST_PREFIX) -> Destination.fromName(id.removePrefix(DEST_PREFIX))
+                    ?.takeIf { it != Destination.SEARCH && it != Destination.LIBRARY }
+                    ?.let { it !in hiddenDest } == true
                 else -> false
             }
         }
@@ -58,7 +60,6 @@ data class NavBarOrder(
         val DEFAULT_ORDER: List<String> = listOf(
             tabId(LibraryTab.FOLDERS),
             tabId(LibraryTab.ARTISTS),
-            destId(Destination.SEARCH),
             destId(Destination.SETTINGS),
             tabId(LibraryTab.SONGS),
             tabId(LibraryTab.ALBUMS),
